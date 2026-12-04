@@ -42,6 +42,18 @@ uv run signs check-machines
 
 It exits 1 if it finds any. `--data` reads a different CSV.
 
+## Filling in a CRT-61
+
+`signs crt-61` fills in a signed Illinois CRT-61 Certificate of Resale for a seller. It's a full blanket certificate with The Flip as purchaser, dated today:
+
+```bash
+uv run signs crt-61 --name "Marco Specialties" --address "1 Main St" --city Chicago --zip 60601
+```
+
+`--state` defaults to IL. The PDF is named for the seller and date unless you pass `-o`. Any value that wouldn't fit the form is listed, and nothing is written.
+
+The Flip's details are in `data/purchaser.toml`, including `signature`, the path to an image of the signature. The path may start with `~` or be relative to that file. Keep the image out of this repo, which is public. A scan of dark ink on white paper works, since white is treated as see-through. Crop it tight to the ink, since it's scaled to fit the signature line.
+
 ## Fonts
 
 Open fonts are included. Fonts that can't be redistributed, such as Arial, must never be committed, because this repo is public. Put your licensed copies in `~/.local/share/signs/fonts`, or set `SIGNS_LICENSED_FONT_DIR` to another directory.

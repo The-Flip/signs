@@ -147,20 +147,25 @@ This project is in this GitHub repo: <https://github.com/The-Flip/signs>
 
 ```text
 signs/
-├── data/          # Machine sign content, until the app has a data store
+├── data/          # Machine sign content and form data, until the app has a data store
 ├── docs/          # Project docs, including the source for CLAUDE.md and AGENTS.md
 ├── scripts/       # Development scripts
 ├── src/signs/     # Application package
 │   ├── cli.py     # Command-line entry point
 │   ├── render.py  # Picks an exporter and writes the PDF
+│   ├── output.py  # Writes finished PDFs into place
 │   ├── *_export.py  # One exporter per app
 │   ├── fonts.py   # Font setup, and the SVG font check
 │   ├── svg.py     # SVG parsing, and the SVG image check
 │   ├── flipfix.py  # Reads machines from the FlipFix API
 │   ├── machines.py  # Sign content, and which floor machines are ready
+│   ├── pdf_form.py  # Fills and flattens PDF forms, checking every value
+│   ├── helvetica.py  # Helvetica widths, for checking text fits a form field
+│   ├── crt61.py   # Illinois CRT-61 resale certificate
 │   ├── problems.py  # Shared errors and check results
 │   ├── tools.py   # The only place that runs external programs
 │   ├── fonts/     # Bundled fonts
+│   ├── forms/     # Blank official forms, at the revision the code expects
 │   └── scribus_scripts/  # Runs inside Scribus, not the signs environment
 └── tests/
 ```

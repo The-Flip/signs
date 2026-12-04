@@ -1,0 +1,15 @@
+# The Flip, as the purchaser on Illinois Form CRT-61.
+# `signs crt-61` refuses to fill a form while any value here is TODO.
+# `signature` is an image kept outside this public repo. It may start with ~, or be
+# relative to this file.
+
+name = "The Flip"
+address = "108 N State St, Suite 015"
+city = "Chicago"
+state = "IL"
+zip = "60602"
+account_id = "4619-9810"
+signer = "William Pietri"
+email = "william@theflip.museum"
+phone = "312-999-0153"
+signature = "~/Dropbox/Personal/signature.png"

@@ -2,6 +2,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 import pytest
+from pypdf import PdfReader
 from typer.testing import CliRunner
 
 from signs import cli
@@ -69,3 +70,68 @@ def test_check_machines_lists_incomplete_machines_and_fails(
 
     assert result.exit_code == 1
     assert "M0002 Carom: no row in the machine data" in result.stdout
+
+
+def write_purchaser(tmp_path: Path, signature: Path, email: str = "hello@example.org") -> str:
+    path = tmp_path / "purchaser.toml"
+    path.write_text(
+        'name = "The Flip"\naddress = "1 Museum Row"\ncity = "Chicago"\nstate = "IL"\n'
+        'zip = "60640"\naccount_id = "4619-9810"\nsigner = "William Pietri"\n'
+        f'email = "{email}"\nphone = "(312) 555-0100"\nsignature = "{signature}"\n'
+    )
+    return str(path)
+
+
+SELLER_OPTIONS = ["--name", "Pinball Parts Co.", "--address", "1 Flipper Way"]
+SELLER_OPTIONS += ["--city", "Peoria", "--zip", "61602"]
+
+
+def test_crt_61_writes_a_signed_certificate(tmp_path: Path, signature: Path) -> None:
+    dest = tmp_path / "certificate.pdf"
+
+    result = runner.invoke(
+        app,
+        [
+            "crt-61",
+            *SELLER_OPTIONS,
+            "--purchaser",
+            write_purchaser(tmp_path, signature),
+            "-o",
+            str(dest),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout.strip() == f"Wrote {dest}"
+    assert "Pinball Parts Co." in PdfReader(dest).pages[0].extract_text()
+
+
+def test_crt_61_lists_every_problem_and_writes_nothing(tmp_path: Path) -> None:
+    missing = tmp_path / "signature.png"
+    dest = tmp_path / "certificate.pdf"
+    options = [*SELLER_OPTIONS, "--zip", "60007-1234"]
+
+    result = runner.invoke(
+        app,
+        ["crt-61", *options, "--purchaser", write_purchaser(tmp_path, missing), "-o", str(dest)],
+    )
+
+    assert result.exit_code == 1
+    assert "'Zip' holds 5 characters: 60007-1234" in result.stderr
+    assert f"Signature not found: {missing}" in result.stderr
+    assert not dest.exists()
+
+
+def test_crt_61_refuses_unfinished_purchaser_details(tmp_path: Path, signature: Path) -> None:
+    result = runner.invoke(
+        app,
+        [
+            "crt-61",
+            *SELLER_OPTIONS,
+            "--purchaser",
+            write_purchaser(tmp_path, signature, email="TODO"),
+        ],
+    )
+
+    assert result.exit_code == 1
+    assert "email is not filled in" in result.stderr
