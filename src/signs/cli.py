@@ -1,15 +1,17 @@
 """Command-line interface for signs."""
 
+from datetime import date
 from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
+from signs.crt61 import Seller, default_output, fill_crt61, load_purchaser
 from signs.flipfix import fetch_machines
 from signs.machine_signs import describe_run, print_machine_signs
 from signs.machines import check_floor, describe_floor, load_sign_content
-from signs.problems import MachineDataError, RenderError, TemplateCheckError
+from signs.problems import FormDataError, MachineDataError, RenderError, TemplateCheckError
 from signs.render import describe_problems, render
 
 app = typer.Typer(no_args_is_help=True)
@@ -105,3 +107,34 @@ def render_machines(
         typer.echo(line)
     if not run.is_clean:
         raise typer.Exit(1)
+
+
+@app.command("crt-61")
+def crt_61(
+    name: Annotated[str, typer.Option(help="Seller's name.")],
+    address: Annotated[str, typer.Option(help="Seller's business address.")],
+    city: Annotated[str, typer.Option(help="Seller's city.")],
+    zip_code: Annotated[str, typer.Option("--zip", help="Seller's ZIP code.")],
+    state: Annotated[str, typer.Option(help="Seller's state.")] = "IL",
+    output: Annotated[
+        Path | None,
+        typer.Option("--output", "-o", help="PDF to write. Defaults to one named for the seller."),
+    ] = None,
+    purchaser: Annotated[Path, typer.Option(help="The Flip's details as purchaser.")] = Path(
+        "data/purchaser.toml"
+    ),
+) -> None:
+    """Fill in a signed Illinois CRT-61 blanket resale certificate for a seller, dated today."""
+    seller = Seller(name=name, address=address, city=city, state=state, zip=zip_code)
+    today = date.today()
+    dest = output or default_output(seller, today)
+    try:
+        fill_crt61(seller, load_purchaser(purchaser), today, dest)
+    except TemplateCheckError as error:
+        for line in describe_problems(error.problems):
+            typer.echo(line, err=True)
+        raise typer.Exit(1) from error
+    except (FormDataError, RenderError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(1) from error
+    typer.echo(f"Wrote {dest}")

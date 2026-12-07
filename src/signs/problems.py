@@ -8,6 +8,7 @@ from enum import StrEnum
 class ProblemKind(StrEnum):
     """What went wrong. The Scribus script can't import this, so it repeats these values."""
 
+    FIELD = "field"
     FONT = "font"
     GROUP = "group"
     IMAGE = "image"
@@ -20,6 +21,10 @@ class Problem:
 
     kind: ProblemKind
     message: str
+
+
+class FormDataError(Exception):
+    """The data to fill a form with could not be read."""
 
 
 class MachineDataError(Exception):

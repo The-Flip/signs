@@ -17,8 +17,9 @@ from signs.machines import (
     load_sign_content,
     plan_signs,
 )
+from signs.output import check_output, publish
 from signs.problems import RenderError, TemplateCheckError
-from signs.render import check_output, publish, render
+from signs.render import render
 from signs.sla_fill import fill_template
 
 

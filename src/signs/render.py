@@ -1,12 +1,12 @@
 """Render sign templates to PDF."""
 
-import shutil
 from collections.abc import Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from signs.fonts import font_environment, licensed_font_dir
 from signs.inkscape_export import export_svg
+from signs.output import check_output, publish
 from signs.problems import Problem, ProblemKind, RenderError
 from signs.scribus_export import export_sla
 
@@ -19,27 +19,6 @@ def describe_problems(problems: Sequence[Problem]) -> list[str]:
     if any(problem.kind is ProblemKind.FONT for problem in problems):
         lines.append(f"Licensed fonts go in {licensed_font_dir()}")
     return lines
-
-
-def publish(staged: Path, dest: Path) -> None:
-    """Put a finished PDF in place in one step, so a failed copy can't leave half a sign."""
-    try:
-        with TemporaryDirectory(dir=dest.parent, prefix=f".{dest.name}.") as work:
-            unfinished = Path(work) / dest.name
-            shutil.copyfile(staged, unfinished)
-            unfinished.replace(dest)
-    except OSError as error:
-        raise RenderError(f"Could not write {dest}: {error}") from error
-
-
-def check_output(source: Path, dest: Path) -> None:
-    """Refuse an output path before any work is done."""
-    if dest.is_dir():
-        raise RenderError(f"Output path is a directory: {dest}")
-    if dest.suffix.lower() != ".pdf":
-        raise RenderError(f"Output must be a .pdf file: {dest}")
-    if dest.exists() and dest.samefile(source):
-        raise RenderError(f"Output would replace the template: {dest}")
 
 
 def render(source: Path, dest: Path) -> None:

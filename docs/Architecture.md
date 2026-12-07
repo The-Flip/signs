@@ -2,18 +2,18 @@
 
 Signs manages the printed signs for The Flip museum.
 
-`signs render` turns a template into a PDF, and `signs render-machines` merges machine data into a template to print many signs.
+`signs render` turns a template into a PDF, `signs render-machines` merges machine data into a template to print many signs, and `signs crt-61` fills in an official form.
 
 ## Kinds of Sign
 
 - **Static signs**: fixed text rendered to a PDF.
 - **Merged signs**: a layout combined with a data source to generate many printable pages.
 
-Both should go through the same rendering path. A static sign is the simple case, not a separate system.
+Both kinds of sign should go through the same rendering path. A static sign is the simple case, not a separate system.
 
 ## Rendering
 
-Templates are Inkscape SVG and Scribus SLA files, and those apps do the rendering: no other renderer reproduces their layouts reliably. `render()` in `render.py` picks an exporter by file suffix, and moves the PDF to `dest` in one step only once everything has passed. The output must be a `.pdf`, so a mistyped `-o` can't replace a template.
+Templates are Inkscape SVG and Scribus SLA files, and those apps do the rendering: no other renderer reproduces their layouts reliably. `render()` in `render.py` picks an exporter by file suffix, and moves the PDF to `dest` in one step only once everything has passed. That move, and the check that the output is a `.pdf` so a mistyped `-o` can't replace a template, live in `output.py`, which machine signs and forms use too.
 
 Headless export has no safety net, so we check templates ourselves. A failed check raises `TemplateCheckError` and produces no PDF.
 
@@ -77,6 +77,37 @@ Filling a template (`sla_fill.py`):
 - Bold and italic in `MainText` become the matching font in the family, such as `Bai Jamjuree SemiBold Italic`. The template's font must be named `Family Weight`, and the font checks catch a family without that face.
 
 `MainText` is markdown limited to `*italic*`, `**bold**`, `***bold italic***` and blank lines between paragraphs, with `\` escaping a literal `*` or `\`. Other columns are plain text. A blank `Produced`, or a blank `Info` with its `Heading`, drops that line from the sign.
+
+## Forms
+
+Some printed paperwork is an official PDF form rather than a sign, such as Illinois Form CRT-61. `pdf_form.py` fills these with pypdf, not Inkscape or Scribus, and flattens the result. The recipient's viewer then can't edit the values or redraw them differently. Like the sign exporters, pypdf reports success on a wrong form, so `fill_form()` checks first and raises `TemplateCheckError` listing every problem:
+
+| Check          | What it catches                                                                                    |
+| -------------- | -------------------------------------------------------------------------------------------------- |
+| Revised form   | The form's fields differ from the ones the code lists, so a new revision is refused, not misfilled |
+| Unknown field  | A value for a field the form lacks, text for a checkbox, or a choice a checkbox doesn't have       |
+| Blank value    | Text that's empty or only spaces, so a form can't go out missing something                         |
+| Cut-off text   | Text wider than its field at the field's font size, or longer than its maximum length              |
+| Missing glyphs | Characters outside the Helvetica that forms use, which is printable Latin-1                        |
+| Missing stamp  | A stamp image, such as a signature, that's missing, unreadable or truncated                        |
+
+After writing, it reads the PDF back to confirm every value shows.
+
+Things that aren't obvious:
+
+- **Bundle each blank form.** `src/signs/forms/` holds the revision the code was written for. Official forms are public, and fetching one at run time would break when the state revises it.
+- **Forms name Helvetica without embedding it,** so `helvetica.py` holds Adobe's widths. Text width uses the field's own font size, less pypdf's 2pt padding on each side.
+- **pypdf's `flatten=True` draws the values but keeps the fields,** so they'd show twice. `filled()` removes the widgets and the AcroForm afterward.
+- **pypdf misplaces text in a widget whose corners are stored upside down,** as CRT-61's ZIP fields are. `filled()` orders every widget's corners first.
+- **Comb fields take the characters alone.** CRT-61's date is `MMDDYYYY`, and the form prints the slashes.
+- **Stamps are drawn in the Multiply blend mode,** so a scan's white paper leaves the form's lines showing, and its anti-aliased edges stay smooth. A soft mask would do the same, but pypdf has no public way to add one.
+- **Help text and Print or Reset buttons don't print,** and flattening leaves out fields that weren't filled, so they don't appear.
+
+Known limits: only Helvetica fields are measured, and multiline fields are refused rather than checked.
+
+### CRT-61
+
+`signs crt-61` fills a full blanket certificate (Step 4) for a registered Illinois purchaser. Only the seller and the date change. The purchaser's details live in `data/purchaser.toml`, and a value of `TODO` stops the form. Its `signature` is the path to an image kept outside the repo. It's scaled into the bottom left of the signature line. The form is dated the day it's filled, so there's no date option.
 
 ## Interfaces
 
