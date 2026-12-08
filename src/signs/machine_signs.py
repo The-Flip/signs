@@ -5,9 +5,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from pypdf import PdfReader, PdfWriter
-from pypdf.errors import PyPdfError
-
 from signs.flipfix import Machine, fetch_machines
 from signs.machines import (
     IncompleteMachine,
@@ -17,7 +14,7 @@ from signs.machines import (
     load_sign_content,
     plan_signs,
 )
-from signs.output import check_output, publish
+from signs.output import check_one_page, check_output, join_pdfs, publish
 from signs.problems import RenderError, TemplateCheckError
 from signs.render import render
 from signs.sla_fill import fill_template
@@ -40,16 +37,6 @@ class SignRun:
         return bool(self.printed) and not self.failed and not self.incomplete
 
 
-def check_one_page(pdf: Path) -> None:
-    """Refuse a PDF that would knock the signs after it out of step."""
-    try:
-        pages = len(PdfReader(pdf).pages)
-    except (PyPdfError, OSError) as error:
-        raise RenderError(f"Can't read rendered sign: {error}") from error
-    if pages != 1:
-        raise RenderError(f"Sign has {pages} pages, not one")
-
-
 def render_sign(sign: PlannedSign, template: Path, work: Path) -> Path:
     """Render one machine's sign, returning its PDF."""
     filled = work / f"{sign.machine.asset_id}.sla"
@@ -58,16 +45,6 @@ def render_sign(sign: PlannedSign, template: Path, work: Path) -> Path:
     render(filled, pdf)
     check_one_page(pdf)
     return pdf
-
-
-def join_pdfs(pdfs: Iterable[Path], dest: Path) -> None:
-    writer = PdfWriter()
-    try:
-        for pdf in pdfs:
-            writer.append(pdf)
-        writer.write(dest)
-    except (PyPdfError, OSError) as error:
-        raise RenderError(f"Could not join the signs: {error}") from error
 
 
 def render_signs(plan: SignPlan, template: Path, dest: Path) -> SignRun:

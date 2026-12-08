@@ -12,7 +12,9 @@ class ProblemKind(StrEnum):
     FONT = "font"
     GROUP = "group"
     IMAGE = "image"
+    LAYOUT = "layout"
     OVERFLOW = "overflow"
+    SERIAL = "serial"
 
 
 @dataclass(frozen=True)
@@ -29,6 +31,10 @@ class FormDataError(Exception):
 
 class MachineDataError(Exception):
     """Machine data could not be read."""
+
+
+class PassDataError(Exception):
+    """The pass serial counter could not be read, written or advanced."""
 
 
 class RenderError(Exception):

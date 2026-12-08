@@ -1,11 +1,15 @@
 from pathlib import Path
 
 import pytest
+from defusedxml import ElementTree
 
 from signs.problems import Problem, ProblemKind
-from signs.svg import check_svg_images
+from signs.svg import check_svg_images, length_in_inches, suffix_ids
 
-XLINK = 'xmlns:xlink="http://www.w3.org/1999/xlink"'
+XLINK_NS = "http://www.w3.org/1999/xlink"
+INKSCAPE_NS = "http://www.inkscape.org/namespaces/inkscape"
+XLINK = f'xmlns:xlink="{XLINK_NS}"'
+INKSCAPE = f'xmlns:inkscape="{INKSCAPE_NS}"'
 
 
 def write_svg(tmp_path: Path, href: str) -> Path:
@@ -71,3 +75,48 @@ def test_empty_href_is_reported_even_with_a_good_xlink_href(tmp_path: Path) -> N
     svg = write_svg_with_both_links(tmp_path, "", "old.png")
 
     assert check_svg_images(svg) == [Problem(ProblemKind.IMAGE, "Image not found: ")]
+
+
+def test_suffixed_copy_keeps_its_references_inside_itself() -> None:
+    copy = ElementTree.fromstring(
+        f'<g xmlns="http://www.w3.org/2000/svg" {XLINK} {INKSCAPE}>'
+        '<clipPath id="clip"/><text id="serial"/>'
+        '<rect clip-path="url(&quot;#clip&quot;)"/><use xlink:href="#serial"/>'
+        '<path inkscape:path-effect="#clip;#shared"/>'
+        "</g>"
+    )
+
+    suffix_ids(copy, "-pass2")
+
+    clip, text, rect, use, path = list(copy)
+    assert [clip.get("id"), text.get("id")] == ["clip-pass2", "serial-pass2"]
+    assert rect.get("clip-path") == 'url("#clip-pass2")'
+    assert use.get(f"{{{XLINK_NS}}}href") == "#serial-pass2"
+    assert path.get(f"{{{INKSCAPE_NS}}}path-effect") == "#clip-pass2;#shared"
+
+
+def test_suffixing_leaves_colors_and_outside_references_alone() -> None:
+    copy = ElementTree.fromstring(
+        '<g xmlns="http://www.w3.org/2000/svg">'
+        '<rect id="abc" fill="#abc" style="fill:url(#gradient);stroke:#abc"/>'
+        "</g>"
+    )
+
+    suffix_ids(copy, "-pass2")
+
+    [rect] = list(copy)
+    assert rect.get("fill") == "#abc"
+    assert rect.get("style") == "fill:url(#gradient);stroke:#abc"
+
+
+@pytest.mark.parametrize(
+    ("length", "inches"),
+    [("8.5in", 8.5), ("816", 8.5), ("816px", 8.5), ("215.9mm", 8.5), ("612pt", 8.5)],
+)
+def test_lengths_convert_to_inches(length: str, inches: float) -> None:
+    assert length_in_inches(length) == pytest.approx(inches)
+
+
+@pytest.mark.parametrize("length", [None, "", "100%", "8.5furlongs", "1.2.3in"])
+def test_lengths_that_arent_absolute_have_no_size(length: str | None) -> None:
+    assert length_in_inches(length) is None

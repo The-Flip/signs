@@ -32,6 +32,9 @@ htmlcov/
 # Rendered signs
 /*.pdf
 
+# The pass serial counter stays on the computer that prints passes
+/data/passes.toml
+
 # Claude Code's local settings
 settings.local.json
 

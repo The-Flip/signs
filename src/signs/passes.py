@@ -1,0 +1,350 @@
+"""Print sheets of passes, each with its own serial, from a template holding one pass.
+
+The template's page is a sheet of ticket stock with one pass drawn in its first slot.
+Every slot gets a copy of that pass with the next serial from the counter.
+"""
+
+import math
+from collections.abc import Mapping, Sequence
+from copy import deepcopy
+from dataclasses import dataclass
+from itertools import batched
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING, Literal, NamedTuple
+
+from signs.fonts import font_environment, has_text
+from signs.output import check_one_page, check_output, join_pdfs, publish
+from signs.problems import Problem, ProblemKind, RenderError, TemplateCheckError
+from signs.render import render
+from signs.serials import allocate_serials, format_serial, read_next_serial, reserve_serials
+from signs.svg import (
+    INKSCAPE_LABEL,
+    PX_PER_INCH,
+    SVG_G,
+    absolute_image_links,
+    length_in_inches,
+    local_name,
+    parse_svg,
+    suffix_ids,
+    write_svg,
+)
+from signs.tools import run_tool
+
+if TYPE_CHECKING:
+    from xml.etree.ElementTree import Element
+
+SERIAL_LABEL = "serial"
+# Kept once on the sheet and shared by every pass, rather than copied into each slot
+SHEET_ELEMENTS = {"defs", "namedview", "metadata"}
+PAGE_TOLERANCE_IN = 0.01
+# Inkscape's bounding boxes wobble by a fraction of a pixel
+BOUNDS_TOLERANCE_PX = 0.5
+
+
+@dataclass(frozen=True)
+class SheetLayout:
+    """A sheet of ticket stock cut into equal slots, one pass to a slot, in px at 96 per inch."""
+
+    name: str
+    page_width: float
+    page_height: float
+    slot_width: float
+    slot_height: float
+    columns: int
+    rows: int
+
+    @property
+    def per_sheet(self) -> int:
+        return self.columns * self.rows
+
+    def offsets(self) -> list[tuple[float, float]]:
+        """Return where each slot starts, across the top row and then each row below."""
+        return [
+            (column * self.slot_width, row * self.slot_height)
+            for row in range(self.rows)
+            for column in range(self.columns)
+        ]
+
+
+# Letter-size sheets of 2-1/8" x 5-1/2" tickets with tear-off stubs, edge to edge
+AVERY_16431 = SheetLayout(
+    "Avery 16431",
+    page_width=816,
+    page_height=1056,
+    slot_width=204,
+    slot_height=528,
+    columns=4,
+    rows=2,
+)
+
+
+@dataclass(frozen=True)
+class PassRun:
+    sheets: int
+    serials: range
+
+
+class Bounds(NamedTuple):
+    """Where Inkscape draws something, in px."""
+
+    x: float
+    y: float
+    width: float
+    height: float
+
+    def fits_in(self, width: float, height: float) -> bool:
+        """Say whether this lies within a box of this size at the origin."""
+        return (
+            self.x >= -BOUNDS_TOLERANCE_PX
+            and self.y >= -BOUNDS_TOLERANCE_PX
+            and self.x + self.width <= width + BOUNDS_TOLERANCE_PX
+            and self.y + self.height <= height + BOUNDS_TOLERANCE_PX
+        )
+
+
+def inches(px: float) -> str:
+    return f"{px / PX_PER_INCH:.2f}"
+
+
+def parse_view_box(root: Element) -> list[float]:
+    """Return the page's viewBox numbers, or nothing if it has no readable viewBox."""
+    try:
+        return [float(number) for number in root.get("viewBox", "").replace(",", " ").split()]
+    except ValueError:
+        return []
+
+
+def check_page(root: Element, layout: SheetLayout) -> list[Problem]:
+    """Refuse a page that isn't the stock, or whose units aren't px, which slots are in."""
+    width = layout.page_width / PX_PER_INCH
+    height = layout.page_height / PX_PER_INCH
+    expected_box = [0, 0, layout.page_width, layout.page_height]
+    found_box = parse_view_box(root)
+    found = [length_in_inches(root.get("width")), length_in_inches(root.get("height"))]
+    size_matches = all(
+        value is not None and math.isclose(value, wanted, abs_tol=PAGE_TOLERANCE_IN)
+        for value, wanted in zip(found, [width, height], strict=True)
+    )
+    box_matches = len(found_box) == len(expected_box) and all(
+        math.isclose(value, wanted) for value, wanted in zip(found_box, expected_box, strict=True)
+    )
+    if size_matches and box_matches:
+        return []
+    wanted_box = " ".join(f"{number:g}" for number in expected_box)
+    return [
+        Problem(
+            ProblemKind.LAYOUT,
+            f"{layout.name} needs the page to be {width:g} x {height:g} in, with viewBox "
+            f'"{wanted_box}", but the template has width {root.get("width")}, '
+            f'height {root.get("height")} and viewBox "{root.get("viewBox")}"',
+        )
+    ]
+
+
+def pass_artwork(root: Element) -> Element:
+    """Return a copy of the template's pass: everything it draws, in one group."""
+    group = root.makeelement(SVG_G, {})
+    group.extend(deepcopy(child) for child in root if local_name(child) not in SHEET_ELEMENTS)
+    return group
+
+
+def serial_texts(artwork: Element) -> list[Element]:
+    return [
+        element
+        for element in artwork.iter()
+        if local_name(element) == "text" and element.get(INKSCAPE_LABEL) == SERIAL_LABEL
+    ]
+
+
+type TextRun = tuple[Element, Literal["text", "tail"]]
+
+
+def text_runs(text: Element) -> list[TextRun]:
+    """Return where each piece of a text element's characters is stored.
+
+    A piece is an element's own text or, for the elements inside, the text after it.
+    Text styled differently in places is split into pieces.
+    """
+    runs: list[TextRun] = []
+    for element in text.iter():
+        if has_text(element.text):
+            runs.append((element, "text"))
+        if element is not text and has_text(element.tail):
+            runs.append((element, "tail"))
+    return runs
+
+
+def check_serial(artwork: Element) -> list[Problem]:
+    texts = serial_texts(artwork)
+    if len(texts) != 1:
+        return [
+            Problem(
+                ProblemKind.SERIAL,
+                f'The pass needs one text labeled "{SERIAL_LABEL}", but has {len(texts)}',
+            )
+        ]
+    run_count = len(text_runs(texts[0]))
+    if run_count != 1:
+        return [
+            Problem(
+                ProblemKind.SERIAL,
+                f"The serial must be one piece of text in one style, but has {run_count}",
+            )
+        ]
+    return []
+
+
+def set_serial(artwork: Element, serial: str) -> None:
+    """Replace the serial's text, refusing artwork without exactly one place for it."""
+    problems = check_serial(artwork)
+    if problems:
+        raise TemplateCheckError(problems)
+    element, place = text_runs(serial_texts(artwork)[0])[0]
+    setattr(element, place, serial)
+
+
+def slot_id(slot: int) -> str:
+    return f"signs-slot-{slot}"
+
+
+def impose_sheet(root: Element, layout: SheetLayout, serials: Sequence[str]) -> Element:
+    """Return a sheet with a copy of the template's pass in each slot, with a serial each."""
+    if len(serials) != layout.per_sheet:
+        raise ValueError(f"A sheet takes {layout.per_sheet} serials, not {len(serials)}")
+    sheet = root.makeelement(root.tag, dict(root.attrib))
+    sheet.extend(deepcopy(child) for child in root if local_name(child) in SHEET_ELEMENTS)
+    for slot, ((x, y), serial) in enumerate(zip(layout.offsets(), serials, strict=True), start=1):
+        artwork = pass_artwork(root)
+        suffix_ids(artwork, f"-pass{slot}")
+        artwork.set("id", slot_id(slot))
+        artwork.set("transform", f"translate({x:g},{y:g})")
+        set_serial(artwork, serial)
+        sheet.append(artwork)
+    return sheet
+
+
+def parse_measurements(output: str) -> dict[str, Bounds]:
+    """Read Inkscape's `id,x,y,width,height` lines, skipping any warnings among them."""
+    measured = {}
+    for line in output.splitlines():
+        object_id, *numbers = line.split(",")
+        if len(numbers) != len(Bounds._fields):
+            continue
+        try:
+            x, y, width, height = (float(number) for number in numbers)
+        except ValueError:
+            continue
+        measured[object_id] = Bounds(x, y, width, height)
+    return measured
+
+
+def measure_objects(svg: Path, env: Mapping[str, str]) -> dict[str, Bounds]:
+    """Return where Inkscape draws each object in an SVG, by id."""
+    result = run_tool(["inkscape", "--query-all", str(svg)], env)
+    if result.returncode != 0:
+        raise RenderError(f"Inkscape could not measure {svg}:\n{result.output}")
+    return parse_measurements(result.output)
+
+
+def check_slots(
+    svg: Path, layout: SheetLayout, serials: Sequence[str], env: Mapping[str, str]
+) -> list[Problem]:
+    """Refuse passes that stray out of their tickets, as laid out with their real serials."""
+    measured = measure_objects(svg, env)
+    problems = []
+    for slot, ((x, y), serial) in enumerate(zip(layout.offsets(), serials, strict=True), start=1):
+        bounds = measured.get(slot_id(slot))
+        if bounds is None:
+            raise RenderError(f"Inkscape didn't measure the pass with serial {serial}")
+        within = bounds._replace(x=bounds.x - x, y=bounds.y - y)
+        if not within.fits_in(layout.slot_width, layout.slot_height):
+            problems.append(
+                Problem(
+                    ProblemKind.LAYOUT,
+                    f"Pass {serial} runs outside its {inches(layout.slot_width)} x "
+                    f"{inches(layout.slot_height)} in ticket, onto the next: it spans "
+                    f"{inches(within.x)} to {inches(within.x + within.width)} in across "
+                    f"and {inches(within.y)} to {inches(within.y + within.height)} in down",
+                )
+            )
+    return problems
+
+
+def render_sheet(
+    root: Element, layout: SheetLayout, serials: Sequence[str], svg: Path, env: Mapping[str, str]
+) -> Path:
+    """Render and check one sheet of passes, returning its PDF."""
+    write_svg(impose_sheet(root, layout, serials), svg)
+    pdf = svg.with_suffix(".pdf")
+    render(svg, pdf)
+    check_one_page(pdf)
+    problems = check_slots(svg, layout, serials, env)
+    if problems:
+        raise TemplateCheckError(problems)
+    return pdf
+
+
+def render_sheets(root: Element, layout: SheetLayout, serials: range, work: Path) -> Path:
+    """Render every sheet into one PDF in `work`, returning it."""
+    with font_environment() as env:
+        pdfs = [
+            render_sheet(
+                root,
+                layout,
+                [format_serial(serial) for serial in batch],
+                work / f"sheet-{number}.svg",
+                env,
+            )
+            for number, batch in enumerate(batched(serials, layout.per_sheet, strict=True), start=1)
+        ]
+    joined = work / "passes.pdf"
+    join_pdfs(pdfs, joined)
+    return joined
+
+
+def load_pass_template(template: Path, layout: SheetLayout) -> Element:
+    """Read and check a template, ready to copy from wherever the sheets are written."""
+    if template.suffix.lower() != ".svg" or not template.is_file():
+        raise RenderError(f"Passes need an Inkscape SVG template, but found: {template}")
+    root = parse_svg(template)
+    problems = check_page(root, layout) + check_serial(pass_artwork(root))
+    if problems:
+        raise TemplateCheckError(problems)
+    absolute_image_links(root, template)
+    return root
+
+
+def print_passes(
+    template: Path,
+    dest: Path,
+    sheets: int,
+    counter: Path,
+    first: int | None = None,
+    layout: SheetLayout = AVERY_16431,
+) -> PassRun:
+    """Print full sheets of passes into one PDF, reserving their serials in the counter.
+
+    `first` reprints from a given serial. Every sheet is rendered and checked before the
+    counter moves, and the counter moves before the PDF is written. A failed run uses no
+    serials, and an interrupted one can leave a gap in them, but never a duplicate.
+    """
+    if sheets < 1:
+        raise ValueError(f"Can't print {sheets} sheets")
+    check_output(template, dest)
+    read_at_start = read_next_serial(counter)
+    start = read_at_start if first is None else first
+    serials = allocate_serials(start, sheets * layout.per_sheet)
+    root = load_pass_template(template, layout)
+    with TemporaryDirectory(prefix="signs-passes-") as work:
+        joined = render_sheets(root, layout, serials, Path(work))
+        reserve_serials(counter, serials, read_at_start)
+        publish(joined, dest)
+    return PassRun(sheets, serials)
+
+
+def describe_passes(run: PassRun, dest: Path) -> str:
+    """Return what to tell a person about a run."""
+    plural = "" if run.sheets == 1 else "s"
+    first, last = format_serial(run.serials[0]), format_serial(run.serials[-1])
+    return f"Wrote {run.sheets} sheet{plural} of passes {first} to {last} to {dest}"

@@ -11,6 +11,7 @@ from signs.cli import app
 from signs.flipfix import Machine
 from signs.machine_signs import render_signs
 from signs.machines import PlannedSign, SignPlan
+from signs.passes import print_passes
 from signs.problems import RenderError, TemplateCheckError
 from signs.render import render
 from signs.tools import run_tool
@@ -22,6 +23,7 @@ SVG = FIXTURES / "staff-only.svg"
 SLA_WITHOUT_IMAGES = FIXTURES / "donation-box.sla"
 SLA_WITH_IMAGE = FIXTURES / "machine-sign.sla"
 SLA_WITH_GROUP = FIXTURES / "grouped-frames.sla"
+PASS = FIXTURES / "pass.svg"
 LOGO = "TheFlip_logo_large_turquoise.png"
 
 
@@ -156,7 +158,7 @@ def test_cli_lists_problems_and_fails(tmp_path: Path) -> None:
 
     assert result.exit_code == 1
     assert "Font not available: No Such Font" in result.stderr
-    assert "Licensed fonts go in" in result.stderr
+    assert "put licensed ones in" in result.stderr
 
 
 def test_grouped_frames_are_refused(tmp_path: Path) -> None:
@@ -220,3 +222,28 @@ def test_no_pdf_when_every_sign_fails(tmp_path: Path) -> None:
 
     assert run.printed == []
     assert not output.exists()
+
+
+def test_passes_print_with_every_serial_on_ticket_and_stub(tmp_path: Path) -> None:
+    output = tmp_path / "passes.pdf"
+    counter = tmp_path / "passes.toml"
+    counter.write_text("next_serial = 101\n")
+
+    print_passes(PASS, output, 2, counter)
+
+    text = run_tool(["pdftotext", str(output), "-"], os.environ).output
+    serials = re.findall(r"\b\d{6}\b", text)
+    assert sorted(serials) == sorted(2 * [f"{serial:06d}" for serial in range(101, 117)])
+    assert "Pages:           2" in run_tool(["pdfinfo", str(output)], os.environ).output
+    assert "CourierPrime-Bold" in pdf_fonts(output)
+
+
+def test_pass_that_strays_onto_the_next_ticket_is_refused(tmp_path: Path) -> None:
+    template = edited_copy(PASS, tmp_path, 'width="180"', 'width="300"')
+    counter = tmp_path / "passes.toml"
+    counter.write_text("next_serial = 1\n")
+
+    with pytest.raises(TemplateCheckError) as error:
+        print_passes(template, tmp_path / "passes.pdf", 1, counter)
+
+    assert problem_kinds(error.value) == {"layout"}

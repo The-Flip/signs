@@ -2,7 +2,7 @@
 
 Signs manages the printed signs for The Flip museum.
 
-`signs render` turns a template into a PDF, `signs render-machines` merges machine data into a template to print many signs, and `signs crt-61` fills in an official form.
+`signs render` turns a template into a PDF, `signs render-machines` merges machine data into a template to print many signs, `signs passes` prints sheets of passes with serials, and `signs crt-61` fills in an official form.
 
 ## Kinds of Sign
 
@@ -13,7 +13,7 @@ Both kinds of sign should go through the same rendering path. A static sign is t
 
 ## Rendering
 
-Templates are Inkscape SVG and Scribus SLA files, and those apps do the rendering: no other renderer reproduces their layouts reliably. `render()` in `render.py` picks an exporter by file suffix, and moves the PDF to `dest` in one step only once everything has passed. That move, and the check that the output is a `.pdf` so a mistyped `-o` can't replace a template, live in `output.py`, which machine signs and forms use too.
+Templates are Inkscape SVG and Scribus SLA files, and those apps do the rendering: no other renderer reproduces their layouts reliably. `render()` in `render.py` picks an exporter by file suffix, and moves the PDF to `dest` in one step only once everything has passed. That move, and the check that the output is a `.pdf` so a mistyped `-o` can't replace a template, live in `output.py`, along with the one-page check and PDF joining. Machine signs, passes and forms share them.
 
 Headless export has no safety net, so we check templates ourselves. A failed check raises `TemplateCheckError` and produces no PDF.
 
@@ -77,6 +77,40 @@ Filling a template (`sla_fill.py`):
 - Bold and italic in `MainText` become the matching font in the family, such as `Bai Jamjuree SemiBold Italic`. The template's font must be named `Family Weight`, and the font checks catch a family without that face.
 
 `MainText` is markdown limited to `*italic*`, `**bold**`, `***bold italic***` and blank lines between paragraphs, with `\` escaping a literal `*` or `\`. Other columns are plain text. A blank `Produced`, or a blank `Info` with its `Heading`, drops that line from the sign.
+
+## Passes
+
+`signs passes` prints full sheets of passes into one PDF, each pass with its own serial on both ticket and stub. Serials are six digits, zero-padded, such as `000117`. They exist so a pass can't be copied unnoticed, so a run never hands out a serial twice. `--first` is the one deliberate exception, for reprinting a jammed sheet.
+
+The template is an Inkscape SVG, not Scribus, whose page is one sheet of stock with a single pass drawn in its top left ticket. `passes.py` copies that pass into every ticket, so the design lives in one place. The stock's grid is a fact about the paper, so it's a `SheetLayout` in code. `AVERY_16431` is 4 × 2 tickets of 2-1/8" × 5-1/2", edge to edge on a letter page.
+
+Each copy:
+
+- Is everything the template draws, apart from `defs`, `metadata` and Inkscape's view settings, which stay on the sheet once.
+- Has the next serial in place of the text in the `<text>` labeled `serial`.
+- Gets a suffix on every id, and its links, `url(#...)` references and path effects follow, so clones of the serial, such as the stub's, show the copy's own serial. References to shared definitions are left alone.
+
+The template is checked first:
+
+| Check  | What it catches                                                                         |
+| ------ | --------------------------------------------------------------------------------------- |
+| Page   | A page that isn't the stock's size, or a viewBox that isn't in px, which the grid is in |
+| Serial | No text labeled `serial`, more than one, or one with its digits split across styles     |
+
+Then each sheet goes through `render()`, so the usual font and image checks apply, and Inkscape measures every pass on it. A pass that runs outside its ticket, onto the next, is refused. It's measured with its real serial, since a serial can be wider than the template's sample. Any failure stops the run, since every sheet comes from the same template.
+
+The serial counter is `data/passes.toml`, in `serials.py`. It holds `next_serial` and is git-ignored: it stays on the computer that prints passes, so back it up. A missing counter stops the run rather than starting again from 1. The order of a run keeps serials from repeating:
+
+1. Read the counter, and work out the serials. Serials past 999999 are refused.
+2. Render and check every sheet. A failure here uses no serials.
+3. Advance the counter, unless it changed since step 1, which means another run may have used the same serials. `--first` never moves it back.
+4. Write the PDF. A failure or interruption here leaves a harmless gap in the serials.
+
+Known limits:
+
+- Two computers with their own counters will hand out the same serials. Print passes from one.
+- The checks can't see where the stock perforates, so artwork straddling the tear between ticket and stub needs a visual look.
+- CSS in a template's `<style>` blocks isn't rewritten for each copy. Inkscape doesn't write ids there.
 
 ## Forms
 

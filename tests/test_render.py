@@ -48,13 +48,16 @@ def test_output_backing_a_symlinked_template_is_refused(tmp_path: Path) -> None:
     assert template.read_text() == "<svg/>"
 
 
-def test_font_problems_say_where_licensed_fonts_go(
+def test_font_problems_say_how_to_get_the_font(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(LICENSED_FONT_DIR_VARIABLE, str(tmp_path))
     problem = Problem(ProblemKind.FONT, "Font not available: Arial")
 
-    assert describe_problems([problem]) == [problem.message, f"Licensed fonts go in {tmp_path}"]
+    assert describe_problems([problem]) == [
+        problem.message,
+        f"Install missing fonts on this computer, or put licensed ones in {tmp_path}",
+    ]
 
 
 def test_other_problems_get_no_font_advice() -> None:
