@@ -8,6 +8,7 @@ from enum import StrEnum
 class ProblemKind(StrEnum):
     """What went wrong. The Scribus script can't import this, so it repeats these values."""
 
+    EXPIRY = "expiry"
     FIELD = "field"
     FONT = "font"
     GROUP = "group"
@@ -35,7 +36,7 @@ class MachineDataError(Exception):
 
 
 class PassDataError(Exception):
-    """The pass serial counter could not be read, written or advanced."""
+    """The pass serial counter and run log could not be read or written, or refused a run."""
 
 
 class RenderError(Exception):

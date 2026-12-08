@@ -73,9 +73,12 @@ Passes print on Avery 16431 sheets: eight 2-1/8" x 5-1/2" tickets with tear-off 
 ```bash
 uv run signs passes --sheets 3                # Three sheets, with the next 24 serials
 uv run signs passes --sheets 1 --first 117    # Reprint a sheet, from serial 000117
+uv run signs passes --sheets 2 --for "Sponsor" -m "Raffle prizes"
 ```
 
-Passes go into `passes.pdf` unless you pass `-o`. Each run takes its serials from the counter, `data/passes.toml`, and advances it. The counter isn't in git, so it stays on the computer that prints passes; back it up. If a run says there's no counter but passes have been printed, find it rather than making a new one, which would reissue their serials. Before the very first run, create it:
+Passes are good until the end of the same month next year; `--expires 2027-06-30` sets another date. In the template, label the text holding the date `expires` (Inkscape's XML editor, `inkscape:label`), as the serial is labeled `serial`. A reprint keeps the date its passes were last printed with, or needs `--expires` if the log doesn't show one.
+
+Passes go into `passes.pdf` unless you pass `-o`. Each run takes its serials from the counter, `data/passes.toml`, advances it, and logs the run there: its serials, expiry date, who it's `for` (you, unless you say) and any message. The counter isn't in git, so it stays on the computer that prints passes; back it up. If a run says there's no counter but passes have been printed, find it rather than making a new one, which would reissue their serials. Before the very first run, create it:
 
 ```toml
 next_serial = 1
