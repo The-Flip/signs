@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- One pass in the top left ticket of an Avery 16431 sheet -->
+
+<svg
+   width="8.5in"
+   height="11in"
+   viewBox="0 0 816 1056"
+   version="1.1"
+   id="svg1"
+   inkscape:version="1.4.4 (dcaf3e7d9e, 2026-05-05)"
+   sodipodi:docname="pass.svg"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns:xlink="http://www.w3.org/1999/xlink"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     inkscape:document-units="in"
+     inkscape:current-layer="layer1">
+    <sodipodi:guide
+       position="0,192"
+       orientation="0,204"
+       id="perforation" />
+  </sodipodi:namedview>
+  <defs
+     id="defs1">
+    <linearGradient
+       id="band-colors">
+      <stop
+         offset="0"
+         style="stop-color:#00b6e9"
+         id="stop1" />
+      <stop
+         offset="1"
+         style="stop-color:#ffffff"
+         id="stop2" />
+    </linearGradient>
+  </defs>
+  <g
+     inkscape:label="Pass"
+     inkscape:groupmode="layer"
+     id="layer1">
+    <rect
+       style="fill:url(#band-colors)"
+       id="band"
+       x="12"
+       y="12"
+       width="180"
+       height="60" />
+    <text
+       xml:space="preserve"
+       style="font-weight:600;font-size:32px;font-family:'Bai Jamjuree'"
+       x="24"
+       y="140"
+       id="admit"><tspan
+         sodipodi:role="line"
+         id="admit-line"
+         x="24"
+         y="140">Admit Two</tspan></text>
+    <text
+       xml:space="preserve"
+       style="font-weight:bold;font-size:13.3333px;font-family:'Courier Prime'"
+       x="78"
+       y="320"
+       id="serial"
+       inkscape:label="serial"><tspan
+         sodipodi:role="line"
+         id="serial-line"
+         x="78"
+         y="320">012345</tspan></text>
+    <use
+       x="0"
+       y="0"
+       xlink:href="#serial"
+       id="stub-serial"
+       transform="translate(0,39)"
+       inkscape:label="serial" />
+  </g>
+</svg>

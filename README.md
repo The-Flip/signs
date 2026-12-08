@@ -66,6 +66,23 @@ uv run signs crt-61 --name "Marco Specialties" --address "1 Main St" --city Chic
 
 The Flip's details are in `data/purchaser.toml`, including `signature`, the path to an image of the signature. The path may start with `~` or be relative to that file. Keep the image out of this repo, which is public. A scan of dark ink on white paper works, since white is treated as see-through. Crop it tight to the ink, since it's scaled to fit the signature line.
 
+## Printing passes
+
+Passes print on Avery 16431 sheets: eight 2-1/8" x 5-1/2" tickets with tear-off stubs. Set `SIGNS_PASS_TEMPLATE` to the Inkscape template, under `[env]` in `mise.local.toml`. Then, from the repo root, or anywhere if you also set `SIGNS_PASS_COUNTER` to the counter's full path:
+
+```bash
+uv run signs passes --sheets 3                # Three sheets, with the next 24 serials
+uv run signs passes --sheets 1 --first 117    # Reprint a sheet, from serial 000117
+```
+
+Passes go into `passes.pdf` unless you pass `-o`. Each run takes its serials from the counter, `data/passes.toml`, and advances it. The counter isn't in git, so it stays on the computer that prints passes; back it up. If a run says there's no counter but passes have been printed, find it rather than making a new one, which would reissue their serials. Before the very first run, create it:
+
+```toml
+next_serial = 1
+```
+
+Print one sheet on plain paper and hold it against the stock before printing on it, since printers feed paper slightly off.
+
 ## Fonts
 
 Open fonts are included. Fonts that can't be redistributed, such as Arial, must never be committed, because this repo is public. Put your licensed copies in `~/.local/share/signs/fonts`, or set `SIGNS_LICENSED_FONT_DIR` to another directory.

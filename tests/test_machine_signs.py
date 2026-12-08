@@ -72,7 +72,7 @@ def test_sign_with_extra_pages_is_left_out(tmp_path: Path, monkeypatch: pytest.M
 
     run = render_signs(plan(GOOD), TEMPLATE, tmp_path / "signs.pdf")
 
-    assert run.failed[0].messages == ["Sign has 2 pages, not one"]
+    assert run.failed[0].messages == ["Rendered PDF has 2 pages, not one"]
 
 
 def test_unreadable_rendered_sign_is_left_out(
@@ -82,7 +82,7 @@ def test_unreadable_rendered_sign_is_left_out(
 
     run = render_signs(plan(GOOD), TEMPLATE, tmp_path / "signs.pdf")
 
-    assert "Can't read rendered sign" in run.failed[0].messages[0]
+    assert "Can't read rendered PDF" in run.failed[0].messages[0]
 
 
 @pytest.mark.usefixtures("fake_render")

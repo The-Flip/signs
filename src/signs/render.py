@@ -17,7 +17,9 @@ def describe_problems(problems: Sequence[Problem]) -> list[str]:
     """Return what to tell a person about failed checks, including how to fix fonts."""
     lines = [problem.message for problem in problems]
     if any(problem.kind is ProblemKind.FONT for problem in problems):
-        lines.append(f"Licensed fonts go in {licensed_font_dir()}")
+        lines.append(
+            f"Install missing fonts on this computer, or put licensed ones in {licensed_font_dir()}"
+        )
     return lines
 
 

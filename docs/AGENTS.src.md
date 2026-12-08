@@ -186,10 +186,10 @@ signs/
 ├── src/signs/     # Application package
 │   ├── cli.py     # Command-line entry point
 │   ├── render.py  # Picks an exporter and writes the PDF
-│   ├── output.py  # Writes finished PDFs into place
+│   ├── output.py  # Checks, joins and writes finished PDFs into place
 │   ├── *_export.py  # One exporter per app
 │   ├── fonts.py   # Font setup, and the SVG font check
-│   ├── svg.py     # SVG parsing, and the SVG image check
+│   ├── svg.py     # SVG reading, editing and writing, and the SVG image check
 │   ├── flipfix.py  # Reads machines from the FlipFix API
 │   ├── machines.py  # Sign content, and which machines are ready
 │   ├── sla_fill.py  # Fills a Scribus template for one machine
@@ -197,6 +197,8 @@ signs/
 │   ├── pdf_form.py  # Fills and flattens PDF forms, checking every value
 │   ├── helvetica.py  # Helvetica widths, for checking text fits a form field
 │   ├── crt61.py   # Illinois CRT-61 resale certificate
+│   ├── passes.py  # Lays out and prints sheets of passes with serials
+│   ├── serials.py  # The pass serial counter
 │   ├── problems.py  # Shared errors and check results
 │   ├── tools.py   # The only place that runs external programs
 │   ├── fonts/     # Bundled fonts

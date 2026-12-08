@@ -10,6 +10,8 @@ from signs.cli import app
 from signs.flipfix import KEY_VARIABLE, Machine
 from signs.machine_signs import SignRun
 from signs.machines import IncompleteMachine
+from signs.passes import PassRun
+from signs.problems import Problem, ProblemKind, TemplateCheckError
 
 runner = CliRunner()
 
@@ -186,3 +188,66 @@ def test_crt_61_refuses_unfinished_purchaser_details(tmp_path: Path, signature: 
 
     assert result.exit_code == 1
     assert "email is not filled in" in result.stderr
+
+
+PASS_TEMPLATE = Path(__file__).parent / "fixtures" / "pass.svg"
+
+
+def test_passes_refuses_a_bad_counter_and_writes_nothing(tmp_path: Path) -> None:
+    output = tmp_path / "passes.pdf"
+    counter = tmp_path / "passes.toml"
+    counter.write_text("next_serial = -5\n")
+
+    result = runner.invoke(
+        app,
+        ["passes", "--sheets", "1", "--template", str(PASS_TEMPLATE), "--counter", str(counter)]
+        + ["-o", str(output)],
+    )
+
+    assert result.exit_code == 1
+    assert "needs next_serial set to a whole number" in result.stderr
+    assert not output.exists()
+
+
+def test_passes_reads_the_counter_named_in_the_environment(tmp_path: Path) -> None:
+    counter = tmp_path / "passes.toml"
+    counter.write_text("next_serial = -5\n")
+
+    result = runner.invoke(
+        app,
+        ["passes", "--sheets", "1", "--template", str(PASS_TEMPLATE)],
+        env={"SIGNS_PASS_COUNTER": str(counter)},
+    )
+
+    assert result.exit_code == 1
+    assert f"{counter} needs next_serial" in result.stderr
+
+
+def test_passes_needs_at_least_one_sheet() -> None:
+    result = runner.invoke(app, ["passes", "--sheets", "0", "--template", str(PASS_TEMPLATE)])
+
+    assert result.exit_code == 2
+
+
+def test_passes_lists_template_problems_and_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_: object) -> None:
+        raise TemplateCheckError([Problem(ProblemKind.FONT, "Font not available: Courier")])
+
+    monkeypatch.setattr(cli, "print_passes", refuse)
+
+    result = runner.invoke(app, ["passes", "--sheets", "1", "--template", str(PASS_TEMPLATE)])
+
+    assert result.exit_code == 1
+    assert "Font not available: Courier" in result.stderr
+    assert "put licensed ones in" in result.stderr
+
+
+def test_passes_says_which_serials_it_wrote(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cli, "print_passes", lambda *_: PassRun(1, range(9, 17)))
+
+    result = runner.invoke(app, ["passes", "--sheets", "1", "--template", str(PASS_TEMPLATE)])
+
+    assert result.exit_code == 0
+    assert "Wrote 1 sheet of passes 000009 to 000016 to passes.pdf" in result.stdout
