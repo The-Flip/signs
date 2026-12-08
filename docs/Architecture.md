@@ -108,7 +108,7 @@ The serial counter is `data/passes.toml`, or `SIGNS_PASS_COUNTER`, in `serials.p
 
 1. Read the counter, and work out the serials and expiry date. Serials past 999999 are refused.
 2. Render and check every sheet. A failure here uses no serials.
-3. Log the run and advance the counter, unless the file changed since step 1, which means another run may have used the same serials. `--first` never moves it back.
+3. Log the run and advance the counter, unless the file changed since step 1, which means another run may have used the same serials. A lock on `passes.toml.lock` beside it holds off other runs from that check until the write, so two runs finishing at once can't lose one's log entry. `--first` never moves it back.
 4. Write the PDF. A failure or interruption here leaves a harmless gap in the serials. A failure names the serials and the `--first` that prints them. The output folder is checked before step 1, so a mistyped `-o` doesn't get this far.
 
 Known limits:

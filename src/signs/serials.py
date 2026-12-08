@@ -4,8 +4,10 @@ The file holds the serial after the last one handed out, which only ever moves f
 and a record of each run. Both are written in one step, so neither can miss a run.
 """
 
+import fcntl
 import tomllib
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -188,19 +190,37 @@ def write_ledger(counter: Path, ledger: Ledger) -> None:
         raise PassDataError(f"Could not write {counter}: {error}") from error
 
 
+@contextmanager
+def ledger_lock(counter: Path) -> Iterator[None]:
+    """Hold the counter's lock, so one run at a time rereads and replaces it.
+
+    The lock is on a file beside the counter, since replacing the counter would leave a
+    lock on the counter itself behind on the old file.
+    """
+    try:
+        lock = counter.with_name(f"{counter.name}.lock").open("a")
+    except OSError as error:
+        raise PassDataError(f"Could not lock {counter}: {error}") from error
+    with lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 def reserve_serials(counter: Path, run: PassRun, read_at_start: Ledger) -> None:
     """Log a run and move the counter past its serials, which a reprint may already be behind.
 
     Refuses if the file has changed since this run read it, since another run may then
-    have printed the same serials.
+    have printed the same serials. The lock keeps another run from changing it between
+    that check and the write, which would lose one run's log entry.
     """
-    current = read_ledger(counter)
-    if current != read_at_start:
-        raise PassDataError(
-            f"{counter} changed during this run, so another run may have used the same "
-            "serials. Nothing was written; run again"
+    with ledger_lock(counter):
+        current = read_ledger(counter)
+        if current != read_at_start:
+            raise PassDataError(
+                f"{counter} changed during this run, so another run may have used the same "
+                "serials. Nothing was written; run again"
+            )
+        write_ledger(
+            counter,
+            Ledger(max(current.next_serial, run.serials.stop), (*current.runs, run)),
         )
-    write_ledger(
-        counter,
-        Ledger(max(current.next_serial, run.serials.stop), (*current.runs, run)),
-    )

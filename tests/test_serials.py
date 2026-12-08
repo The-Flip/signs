@@ -1,4 +1,5 @@
 import os
+import threading
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from signs.serials import (
     PassRun,
     allocate_serials,
     format_serial,
+    ledger_lock,
     read_ledger,
     reserve_serials,
     write_ledger,
@@ -214,12 +216,42 @@ def test_counter_changed_by_another_run_is_refused(tmp_path: Path, meanwhile: Le
     assert read_ledger(counter) == meanwhile
 
 
+def test_reserving_waits_for_another_run_to_finish_with_the_file(tmp_path: Path) -> None:
+    counter = write_counter(tmp_path, 101)
+    other_run = run_of(range(101, 109))
+    errors: list[Exception] = []
+
+    def reserve() -> None:
+        try:
+            reserve_serials(counter, run_of(range(101, 109)), Ledger(101))
+        except PassDataError as error:
+            errors.append(error)
+
+    with ledger_lock(counter):
+        waiting = threading.Thread(target=reserve)
+        waiting.start()
+        waiting.join(timeout=0.3)
+        assert waiting.is_alive()
+        write_ledger(counter, Ledger(109, (other_run,)))
+    waiting.join()
+
+    assert [str(error) for error in errors] == [
+        f"{counter} changed during this run, so another run may have used the same serials. "
+        "Nothing was written; run again"
+    ]
+    assert read_ledger(counter) == Ledger(109, (other_run,))
+
+
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can write to read-only directories")
-def test_unwritable_counter_is_reported(tmp_path: Path) -> None:
+def test_unwritable_counter_folder_is_reported(tmp_path: Path) -> None:
     counter = write_counter(tmp_path, 101)
     tmp_path.chmod(0o555)
     try:
-        with pytest.raises(PassDataError, match="Could not write"):
+        with pytest.raises(PassDataError, match="Could not lock"):
             reserve_serials(counter, run_of(range(101, 109)), Ledger(101))
+        with pytest.raises(PassDataError, match="Could not write"):
+            write_ledger(counter, Ledger(109))
     finally:
         tmp_path.chmod(0o755)
+
+    assert read_ledger(counter) == Ledger(101)
