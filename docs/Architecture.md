@@ -80,7 +80,7 @@ Filling a template (`sla_fill.py`):
 
 ## Passes
 
-`signs passes` prints full sheets of passes into one PDF, each pass with its own serial on both ticket and stub. Serials are six digits, zero-padded, such as `000117`. They exist so a pass can't be copied unnoticed, so a run never hands out a serial twice. `--first` is the one deliberate exception, for reprinting a jammed sheet.
+`signs passes` prints full sheets of passes into one PDF, each pass with its own serial on both ticket and stub, and an expiry date. Serials are six digits, zero-padded, such as `000117`. They exist so a pass can't be copied unnoticed, so a run never hands out a serial twice. `--first` is the one deliberate exception, for reprinting a jammed sheet.
 
 The template is an Inkscape SVG, not Scribus, whose page is one sheet of stock with a single pass drawn in its top left ticket. `passes.py` copies that pass into every ticket, so the design lives in one place. The stock's grid is a fact about the paper, so it's a `SheetLayout` in code. `AVERY_16431` is 4 × 2 tickets of 2-1/8" × 5-1/2", edge to edge on a letter page.
 
@@ -88,6 +88,7 @@ Each copy:
 
 - Is everything the template draws, apart from `defs`, `metadata` and Inkscape's view settings, which stay on the sheet once.
 - Has the next serial in place of the text in the `<text>` labeled `serial`.
+- Has the run's expiry date in place of the `M/D/YYYY` date in the text or tspan labeled `expires`. Only the date changes, so the words around it stay in the template.
 - Gets a suffix on every id, and its links, `url(#...)` references and path effects follow, so clones of the serial, such as the stub's, show the copy's own serial. References to shared definitions are left alone.
 
 The template is checked first:
@@ -96,15 +97,18 @@ The template is checked first:
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Page       | A page that isn't the stock's size, or a viewBox that isn't in px, which the grid is in                                                                    |
 | Serial     | No text labeled `serial`, more than one, or one with its digits split across styles                                                                        |
+| Expiry     | No text labeled `expires`, more than one, or one without exactly one date, or with the date split across styles                                            |
 | References | CSS in `<style>`, or a shared definition such as a path effect, naming an id on the pass. Copies rename those ids, so the reference would point at nothing |
 
 Then each sheet goes through `render()`, so the usual font and image checks apply, and Inkscape measures every pass on it. A pass that runs outside its ticket, onto the next, is refused. It's measured with its real serial, since a serial can be wider than the template's sample. Any failure stops the run, since every sheet comes from the same template.
 
-The serial counter is `data/passes.toml`, or `SIGNS_PASS_COUNTER`, in `serials.py`. It holds `next_serial` and is git-ignored: it stays on the computer that prints passes, so back it up. A missing counter stops the run rather than starting again from 1, since it more likely means the wrong folder than the first run. The order of a run keeps serials from repeating:
+Passes expire at the end of the same month a year after the run, by the local date, so a run on 7 December 2026 prints `12/31/2027`. The date is zero-padded, `01/31/2028`, so it always takes the room the design left for it. `--expires` overrides it. A reprint takes the date the log shows those serials were last printed with, so a replacement matches the pass it replaces. If the log can't say, because a serial isn't logged or the serials were last printed with different dates, the reprint needs `--expires`. A reprint can only cover serials already handed out, so `--first` can't skip serials or log new passes as reprints. Passes that have already expired are refused.
 
-1. Read the counter, and work out the serials. Serials past 999999 are refused.
+The serial counter is `data/passes.toml`, or `SIGNS_PASS_COUNTER`, in `serials.py`. It holds `next_serial`, and a `[[runs]]` entry for each run: its first and last serial, expiry date, who it was `for` (by default the person's username), when it was printed, an optional `message`, and whether it was a `reprint`. The counter and log are one file, written in one step, so a run can't reserve serials without logging them, or log them without reserving them. A counter at or behind a logged serial is refused, since it would hand that serial out again. So are keys the program doesn't write, which rewriting the file would lose, along with any comments. A run whose PDF fails to write in step 4 is still logged, since its serials are used. The file is git-ignored: it stays on the computer that prints passes, so back it up. A missing counter stops the run rather than starting again from 1, since it more likely means the wrong folder than the first run. The order of a run keeps serials from repeating:
+
+1. Read the counter, and work out the serials and expiry date. Serials past 999999 are refused.
 2. Render and check every sheet. A failure here uses no serials.
-3. Advance the counter, unless it changed since step 1, which means another run may have used the same serials. `--first` never moves it back.
+3. Log the run and advance the counter, unless the file changed since step 1, which means another run may have used the same serials. A lock on `passes.toml.lock` beside it holds off other runs from that check until the write, so two runs finishing at once can't lose one's log entry. `--first` never moves it back.
 4. Write the PDF. A failure or interruption here leaves a harmless gap in the serials. A failure names the serials and the `--first` that prints them. The output folder is checked before step 1, so a mistyped `-o` doesn't get this far.
 
 Known limits:

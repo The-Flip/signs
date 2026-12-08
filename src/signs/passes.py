@@ -1,14 +1,17 @@
 """Print sheets of passes, each with its own serial, from a template holding one pass.
 
 The template's page is a sheet of ticket stock with one pass drawn in its first slot.
-Every slot gets a copy of that pass with the next serial from the counter.
+Every slot gets a copy of that pass with the next serial from the counter, and every
+pass in a run gets the same expiry date.
 """
 
+import calendar
 import math
 import re
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
+from datetime import date, datetime
 from itertools import batched
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,9 +19,22 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from signs.fonts import font_environment, has_text
 from signs.output import check_one_page, check_output, join_pdfs, publish
-from signs.problems import Problem, ProblemKind, RenderError, TemplateCheckError
+from signs.problems import (
+    PassDataError,
+    Problem,
+    ProblemKind,
+    RenderError,
+    TemplateCheckError,
+)
 from signs.render import render
-from signs.serials import allocate_serials, format_serial, read_next_serial, reserve_serials
+from signs.serials import (
+    Ledger,
+    PassRun,
+    allocate_serials,
+    format_serial,
+    read_ledger,
+    reserve_serials,
+)
 from signs.svg import (
     INKSCAPE_LABEL,
     PX_PER_INCH,
@@ -36,6 +52,10 @@ if TYPE_CHECKING:
     from xml.etree.ElementTree import Element
 
 SERIAL_LABEL = "serial"
+EXPIRES_LABEL = "expires"
+# The expiry is written M/D/YYYY in the template, and replaced zero-padded
+DATE_TEXT = re.compile(r"\b\d{1,2}/\d{1,2}/\d{4}\b")
+TEXT_ELEMENTS = {"text", "tspan"}
 # Kept once on the sheet and shared by every pass, rather than copied into each slot
 SHEET_ELEMENTS = {"defs", "namedview", "metadata"}
 PAGE_TOLERANCE_IN = 0.01
@@ -83,9 +103,23 @@ AVERY_16431 = SheetLayout(
 
 
 @dataclass(frozen=True)
-class PassRun:
+class PassOrder:
+    """What a person asks to print.
+
+    `first` reprints from a given serial, and `expires` overrides the usual expiry date.
+    """
+
     sheets: int
-    serials: range
+    recipient: str
+    message: str | None = None
+    first: int | None = None
+    expires: date | None = None
+
+    def __post_init__(self) -> None:
+        if self.sheets < 1:
+            raise ValueError(f"Can't print {self.sheets} sheets")
+        if not self.recipient.strip():
+            raise PassDataError("Say who the passes are for")
 
 
 class Bounds(NamedTuple):
@@ -240,11 +274,64 @@ def check_references(root: Element) -> list[Problem]:
     return problems
 
 
+def expiry_for(day: date) -> date:
+    """Return the end of the same month a year after `day`, when passes printed then expire."""
+    year = day.year + 1
+    return date(year, day.month, calendar.monthrange(year, day.month)[1])
+
+
+def format_expiry(expires: date) -> str:
+    """Write a date zero-padded, so it always takes the room the design left for it."""
+    return f"{expires:%m/%d/%Y}"
+
+
+def expiry_fields(artwork: Element) -> list[Element]:
+    """Return the texts or text spans labeled to hold the expiry date."""
+    return [
+        element
+        for element in artwork.iter()
+        if local_name(element) in TEXT_ELEMENTS and element.get(INKSCAPE_LABEL) == EXPIRES_LABEL
+    ]
+
+
+def check_expiry(artwork: Element) -> list[Problem]:
+    fields = expiry_fields(artwork)
+    if len(fields) != 1:
+        return [
+            Problem(
+                ProblemKind.EXPIRY,
+                f'The pass needs one text labeled "{EXPIRES_LABEL}", but has {len(fields)}',
+            )
+        ]
+    needs = f'The text labeled "{EXPIRES_LABEL}" needs one date written M/D/YYYY in one style'
+    dates = len(DATE_TEXT.findall("".join(fields[0].itertext())))
+    if dates != 1:
+        return [Problem(ProblemKind.EXPIRY, f"{needs}, but has {dates}")]
+    # A date split across styles isn't in any one piece, so it can't be replaced
+    whole = sum(
+        len(DATE_TEXT.findall(getattr(element, place))) for element, place in text_runs(fields[0])
+    )
+    if whole != 1:
+        return [Problem(ProblemKind.EXPIRY, f"{needs}, but its date is split across styles")]
+    return []
+
+
+def set_expiry(artwork: Element, expires: str) -> None:
+    """Replace the date in the expiry's text, leaving the words around it."""
+    problems = check_expiry(artwork)
+    if problems:
+        raise TemplateCheckError(problems)
+    for element, place in text_runs(expiry_fields(artwork)[0]):
+        setattr(element, place, DATE_TEXT.sub(expires, getattr(element, place)))
+
+
 def slot_id(slot: int) -> str:
     return f"signs-slot-{slot}"
 
 
-def impose_sheet(root: Element, layout: SheetLayout, serials: Sequence[str]) -> Element:
+def impose_sheet(
+    root: Element, layout: SheetLayout, serials: Sequence[str], expires: str
+) -> Element:
     """Return a sheet with a copy of the template's pass in each slot, with a serial each."""
     if len(serials) != layout.per_sheet:
         raise ValueError(f"A sheet takes {layout.per_sheet} serials, not {len(serials)}")
@@ -256,6 +343,7 @@ def impose_sheet(root: Element, layout: SheetLayout, serials: Sequence[str]) -> 
         artwork.set("id", slot_id(slot))
         artwork.set("transform", f"translate({x:g},{y:g})")
         set_serial(artwork, serial)
+        set_expiry(artwork, expires)
         sheet.append(artwork)
     return sheet
 
@@ -308,10 +396,15 @@ def check_slots(
 
 
 def render_sheet(
-    root: Element, layout: SheetLayout, serials: Sequence[str], svg: Path, env: Mapping[str, str]
+    root: Element,
+    layout: SheetLayout,
+    serials: Sequence[str],
+    expires: str,
+    svg: Path,
+    env: Mapping[str, str],
 ) -> Path:
     """Render and check one sheet of passes, returning its PDF."""
-    write_svg(impose_sheet(root, layout, serials), svg)
+    write_svg(impose_sheet(root, layout, serials, expires), svg)
     pdf = svg.with_suffix(".pdf")
     render(svg, pdf)
     check_one_page(pdf)
@@ -321,7 +414,9 @@ def render_sheet(
     return pdf
 
 
-def render_sheets(root: Element, layout: SheetLayout, serials: range, work: Path) -> Path:
+def render_sheets(
+    root: Element, layout: SheetLayout, serials: range, expires: str, work: Path
+) -> Path:
     """Render every sheet into one PDF in `work`, returning it."""
     with font_environment() as env:
         pdfs = [
@@ -329,6 +424,7 @@ def render_sheets(root: Element, layout: SheetLayout, serials: range, work: Path
                 root,
                 layout,
                 [format_serial(serial) for serial in batch],
+                expires,
                 work / f"sheet-{number}.svg",
                 env,
             )
@@ -344,37 +440,71 @@ def load_pass_template(template: Path, layout: SheetLayout) -> Element:
     if template.suffix.lower() != ".svg" or not template.is_file():
         raise RenderError(f"Passes need an Inkscape SVG template, but found: {template}")
     root = parse_svg(template)
-    problems = check_page(root, layout) + check_serial(pass_artwork(root)) + check_references(root)
+    artwork = pass_artwork(root)
+    problems = (
+        check_page(root, layout)
+        + check_serial(artwork)
+        + check_expiry(artwork)
+        + check_references(root)
+    )
     if problems:
         raise TemplateCheckError(problems)
     absolute_image_links(root, template)
     return root
 
 
+def choose_expiry(order: PassOrder, ledger: Ledger, serials: range, today: date) -> date:
+    """Return the date passes expire, which a reprint takes from the passes it replaces."""
+    if order.expires is not None:
+        expires = order.expires
+    elif order.first is None:
+        expires = expiry_for(today)
+    else:
+        logged = ledger.expiry_of(serials)
+        if logged is None:
+            raise PassDataError(
+                f"Serials {format_serial(serials[0])} to {format_serial(serials[-1])} aren't "
+                "all logged with one expiry date. Give it with --expires YYYY-MM-DD"
+            )
+        expires = logged
+    if expires < today:
+        raise PassDataError(f"Passes good until {format_expiry(expires)} have already expired")
+    return expires
+
+
 def print_passes(
     template: Path,
     dest: Path,
-    sheets: int,
+    order: PassOrder,
     counter: Path,
-    first: int | None = None,
+    now: datetime,
     layout: SheetLayout = AVERY_16431,
 ) -> PassRun:
-    """Print full sheets of passes into one PDF, reserving their serials in the counter.
+    """Print full sheets of passes into one PDF, logging the run and reserving its serials.
 
-    `first` reprints from a given serial. Every sheet is rendered and checked before the
-    counter moves, and the counter moves before the PDF is written. A failed run uses no
-    serials, and an interrupted one can leave a gap in them, but never a duplicate.
+    Every sheet is rendered and checked before the counter moves, and the counter moves
+    before the PDF is written. A failed run uses no serials, and an interrupted one can
+    leave a gap in them, but never a duplicate.
     """
-    if sheets < 1:
-        raise ValueError(f"Can't print {sheets} sheets")
     check_output(template, dest)
-    read_at_start = read_next_serial(counter)
-    start = read_at_start if first is None else first
-    serials = allocate_serials(start, sheets * layout.per_sheet)
+    ledger_at_start = read_ledger(counter)
+    start = ledger_at_start.next_serial if order.first is None else order.first
+    serials = allocate_serials(start, order.sheets * layout.per_sheet)
+    if order.first is not None and serials.stop > ledger_at_start.next_serial:
+        # Printing them would skip serials, and log new passes as reprints
+        raise PassDataError(
+            f"Serials {format_serial(serials[0])} to {format_serial(serials[-1])} haven't "
+            f"been printed yet, so can't be reprinted. The next serial is "
+            f"{format_serial(ledger_at_start.next_serial)}"
+        )
+    expires = choose_expiry(order, ledger_at_start, serials, now.date())
     root = load_pass_template(template, layout)
+    run = PassRun(
+        serials, expires, order.recipient, now, order.message, reprint=order.first is not None
+    )
     with TemporaryDirectory(prefix="signs-passes-") as work:
-        joined = render_sheets(root, layout, serials, Path(work))
-        reserve_serials(counter, serials, read_at_start)
+        joined = render_sheets(root, layout, serials, format_expiry(expires), Path(work))
+        reserve_serials(counter, run, ledger_at_start)
         try:
             publish(joined, dest)
         except RenderError as error:
@@ -383,11 +513,13 @@ def print_passes(
                 f"{error}\nSerials {used} were used but not written. "
                 f"Print them with --first {serials[0]}"
             ) from error
-    return PassRun(sheets, serials)
+    return run
 
 
 def describe_passes(run: PassRun, dest: Path) -> str:
     """Return what to tell a person about a run."""
-    plural = "" if run.sheets == 1 else "s"
     first, last = format_serial(run.serials[0]), format_serial(run.serials[-1])
-    return f"Wrote {run.sheets} sheet{plural} of passes {first} to {last} to {dest}"
+    return (
+        f"Wrote {len(run.serials)} passes, {first} to {last}, good until "
+        f"{format_expiry(run.expires)}, to {dest}"
+    )

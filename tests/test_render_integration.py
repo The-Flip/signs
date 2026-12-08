@@ -2,6 +2,7 @@
 
 import os
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,7 @@ from signs.cli import app
 from signs.flipfix import Machine
 from signs.machine_signs import render_signs
 from signs.machines import PlannedSign, SignPlan
-from signs.passes import print_passes
+from signs.passes import PassOrder, print_passes
 from signs.problems import RenderError, TemplateCheckError
 from signs.render import render
 from signs.tools import run_tool
@@ -24,6 +25,7 @@ SLA_WITHOUT_IMAGES = FIXTURES / "donation-box.sla"
 SLA_WITH_IMAGE = FIXTURES / "machine-sign.sla"
 SLA_WITH_GROUP = FIXTURES / "grouped-frames.sla"
 PASS = FIXTURES / "pass.svg"
+PRINTED_AT = datetime(2027, 1, 15, 14, 30, tzinfo=UTC)
 LOGO = "TheFlip_logo_large_turquoise.png"
 
 
@@ -229,11 +231,12 @@ def test_passes_print_with_every_serial_on_ticket_and_stub(tmp_path: Path) -> No
     counter = tmp_path / "passes.toml"
     counter.write_text("next_serial = 101\n")
 
-    print_passes(PASS, output, 2, counter)
+    print_passes(PASS, output, PassOrder(2, "Front desk"), counter, PRINTED_AT)
 
     text = run_tool(["pdftotext", str(output), "-"], os.environ).output
     serials = re.findall(r"\b\d{6}\b", text)
     assert sorted(serials) == sorted(2 * [f"{serial:06d}" for serial in range(101, 117)])
+    assert text.count("Good until 01/31/2028") == 16
     assert "Pages:           2" in run_tool(["pdfinfo", str(output)], os.environ).output
     assert "CourierPrime-Bold" in pdf_fonts(output)
 
@@ -244,6 +247,8 @@ def test_pass_that_strays_onto_the_next_ticket_is_refused(tmp_path: Path) -> Non
     counter.write_text("next_serial = 1\n")
 
     with pytest.raises(TemplateCheckError) as error:
-        print_passes(template, tmp_path / "passes.pdf", 1, counter)
+        print_passes(
+            template, tmp_path / "passes.pdf", PassOrder(1, "Front desk"), counter, PRINTED_AT
+        )
 
     assert problem_kinds(error.value) == {"layout"}

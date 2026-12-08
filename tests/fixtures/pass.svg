@@ -61,6 +61,17 @@
          y="140">Admit Two</tspan></text>
     <text
        xml:space="preserve"
+       style="font-size:12px;font-family:'Bai Jamjuree'"
+       x="24"
+       y="290"
+       id="terms"><tspan
+         sodipodi:role="line"
+         id="terms-line"
+         x="24"
+         y="290"
+         inkscape:label="expires">Good until 12/31/2027</tspan></text>
+    <text
+       xml:space="preserve"
        style="font-weight:bold;font-size:13.3333px;font-family:'Courier Prime'"
        x="78"
        y="320"

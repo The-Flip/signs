@@ -155,7 +155,7 @@ signs/
 │   ├── helvetica.py  # Helvetica widths, for checking text fits a form field
 │   ├── crt61.py   # Illinois CRT-61 resale certificate
 │   ├── passes.py  # Lays out and prints sheets of passes with serials
-│   ├── serials.py  # The pass serial counter
+│   ├── serials.py  # The pass serial counter and run log
 │   ├── problems.py  # Shared errors and check results
 │   ├── tools.py   # The only place that runs external programs
 │   ├── fonts/     # Bundled fonts
