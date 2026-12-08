@@ -26,6 +26,14 @@ def test_directory_as_output_is_refused(tmp_path: Path) -> None:
         render(source, tmp_path)
 
 
+def test_output_in_a_missing_folder_is_refused(tmp_path: Path) -> None:
+    source = tmp_path / "sign.svg"
+    source.write_text("<svg/>")
+
+    with pytest.raises(RenderError, match="Output folder doesn't exist"):
+        render(source, tmp_path / "typo" / "sign.pdf")
+
+
 def test_output_that_is_not_a_pdf_is_refused_leaving_the_template_alone(tmp_path: Path) -> None:
     source = tmp_path / "sign.svg"
     source.write_text("<svg/>")

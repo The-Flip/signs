@@ -14,6 +14,7 @@ class ProblemKind(StrEnum):
     IMAGE = "image"
     LAYOUT = "layout"
     OVERFLOW = "overflow"
+    REFERENCE = "reference"
     SERIAL = "serial"
 
 

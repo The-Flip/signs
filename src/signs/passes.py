@@ -5,6 +5,7 @@ Every slot gets a copy of that pass with the next serial from the counter.
 """
 
 import math
+import re
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
@@ -40,6 +41,8 @@ SHEET_ELEMENTS = {"defs", "namedview", "metadata"}
 PAGE_TOLERANCE_IN = 0.01
 # Inkscape's bounding boxes wobble by a fraction of a pixel
 BOUNDS_TOLERANCE_PX = 0.5
+# An id after `#`, in a link, `url()`, path effect parameter or CSS
+ID_REFERENCE = re.compile(r"#([A-Za-z_][\w.:-]*)")
 
 
 @dataclass(frozen=True)
@@ -204,6 +207,39 @@ def set_serial(artwork: Element, serial: str) -> None:
     setattr(element, place, serial)
 
 
+def check_references(root: Element) -> list[Problem]:
+    """Refuse references to the pass that copying it would break, without any error.
+
+    Every copy's ids get a suffix, so the original ids are gone from the sheet. References
+    from the shared definitions, and CSS, which isn't rewritten, would point at nothing.
+    """
+    pass_ids = {element.get("id") for element in pass_artwork(root).iter()} - {None}
+    problems = []
+    for element in root.iter():
+        if local_name(element) == "style":
+            names = set(ID_REFERENCE.findall("".join(element.itertext())))
+            problems += [
+                Problem(
+                    ProblemKind.REFERENCE,
+                    f'A <style> refers to "#{name}" on the pass, which every copy renames. '
+                    "Style the object itself instead",
+                )
+                for name in sorted(names & pass_ids)
+            ]
+    shared = [child for child in root if local_name(child) in SHEET_ELEMENTS]
+    for element in (descendant for child in shared for descendant in child.iter()):
+        names = {name for value in element.attrib.values() for name in ID_REFERENCE.findall(value)}
+        problems += [
+            Problem(
+                ProblemKind.REFERENCE,
+                f'The shared {local_name(element)} refers to "#{name}" on the pass, which '
+                "every copy renames. Flatten what uses it, such as with Path > Object to Path",
+            )
+            for name in sorted(names & pass_ids)
+        ]
+    return problems
+
+
 def slot_id(slot: int) -> str:
     return f"signs-slot-{slot}"
 
@@ -308,7 +344,7 @@ def load_pass_template(template: Path, layout: SheetLayout) -> Element:
     if template.suffix.lower() != ".svg" or not template.is_file():
         raise RenderError(f"Passes need an Inkscape SVG template, but found: {template}")
     root = parse_svg(template)
-    problems = check_page(root, layout) + check_serial(pass_artwork(root))
+    problems = check_page(root, layout) + check_serial(pass_artwork(root)) + check_references(root)
     if problems:
         raise TemplateCheckError(problems)
     absolute_image_links(root, template)
@@ -339,7 +375,14 @@ def print_passes(
     with TemporaryDirectory(prefix="signs-passes-") as work:
         joined = render_sheets(root, layout, serials, Path(work))
         reserve_serials(counter, serials, read_at_start)
-        publish(joined, dest)
+        try:
+            publish(joined, dest)
+        except RenderError as error:
+            used = f"{format_serial(serials[0])} to {format_serial(serials[-1])}"
+            raise RenderError(
+                f"{error}\nSerials {used} were used but not written. "
+                f"Print them with --first {serials[0]}"
+            ) from error
     return PassRun(sheets, serials)
 
 

@@ -58,11 +58,14 @@ def test_unreadable_counter_is_refused(tmp_path: Path) -> None:
         read_next_serial(counter)
 
 
-def test_missing_counter_says_how_to_create_one_rather_than_starting_over(
-    tmp_path: Path,
-) -> None:
-    with pytest.raises(PassDataError, match="Create it containing `next_serial = N`"):
+def test_missing_counter_warns_against_starting_over(tmp_path: Path) -> None:
+    with pytest.raises(PassDataError) as error:
         read_next_serial(tmp_path / "passes.toml")
+
+    assert "starting again would reissue their serials" in str(error.value)
+    assert "Before the first pass is printed, create it containing `next_serial = 1`" in str(
+        error.value
+    )
 
 
 def test_reserving_moves_the_counter_past_the_serials(tmp_path: Path) -> None:

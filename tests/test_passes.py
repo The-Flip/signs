@@ -14,6 +14,7 @@ from signs.passes import (
     Bounds,
     PassRun,
     check_page,
+    check_references,
     check_serial,
     check_slots,
     describe_passes,
@@ -192,6 +193,42 @@ def test_serial_in_the_definitions_is_not_on_the_pass(tmp_path: Path) -> None:
     assert check_serial(pass_artwork(parse_svg(template))) == []
 
 
+def test_template_references_are_accepted() -> None:
+    assert check_references(parse_svg(TEMPLATE)) == []
+
+
+@pytest.mark.parametrize(
+    ("addition", "message"),
+    [
+        ("<style>#band { stroke: black }</style>", 'A <style> refers to "#band"'),
+        ("<style>rect { fill: url(#band) }</style>", 'A <style> refers to "#band"'),
+        ('<clipPath id="clip1"><use xlink:href="#band" /></clipPath>', 'use refers to "#band"'),
+        (
+            '<inkscape:path-effect id="effect1" linkeditempath="#band,0,1" />',
+            'path-effect refers to "#band"',
+        ),
+    ],
+    ids=["style selector", "style url", "clone", "path effect"],
+)
+def test_shared_reference_to_the_pass_is_refused(
+    tmp_path: Path, addition: str, message: str
+) -> None:
+    template = edited_copy(tmp_path, ('<defs\n     id="defs1">', f'<defs id="defs1">{addition}'))
+
+    [problem] = check_references(parse_svg(template))
+
+    assert problem.kind is ProblemKind.REFERENCE
+    assert message in problem.message
+
+
+def test_style_on_the_pass_naming_its_own_id_is_refused(tmp_path: Path) -> None:
+    template = edited_copy(tmp_path, ("<rect\n", "<style>#band { stroke: black }</style><rect\n"))
+
+    [problem] = check_references(parse_svg(template))
+
+    assert 'A <style> refers to "#band"' in problem.message
+
+
 def test_measurements_are_read_among_inkscape_warnings() -> None:
     output = "svg1,0,0,816,1056\nWARNING: font, size, style\nsigns-slot-1,12,12,181.4,347.1\n"
 
@@ -318,6 +355,25 @@ def test_counter_changed_during_the_run_writes_nothing(
     assert not output.exists()
 
 
+@pytest.mark.usefixtures("rendered_sheets")
+def test_failed_write_names_the_serials_it_used_and_how_to_reprint_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def publish(staged: Path, dest: Path) -> None:
+        raise RenderError(f"Could not write {dest}: No space left on device")
+
+    monkeypatch.setattr(passes, "publish", publish)
+    counter = write_counter(tmp_path, 101)
+
+    with pytest.raises(RenderError) as error:
+        print_passes(TEMPLATE, tmp_path / "passes.pdf", 1, counter)
+
+    assert "No space left on device" in str(error.value)
+    assert "Serials 000101 to 000108 were used but not written" in str(error.value)
+    assert "--first 101" in str(error.value)
+    assert read_next_serial(counter) == 109
+
+
 def test_template_problems_are_all_listed_before_using_any_serials(
     tmp_path: Path, rendered_sheets: list[str]
 ) -> None:
@@ -325,6 +381,7 @@ def test_template_problems_are_all_listed_before_using_any_serials(
         tmp_path,
         ('width="8.5in"', 'width="8in"'),
         ('inkscape:label="serial"><tspan', "><tspan"),
+        ("<rect\n", "<style>#band { stroke: black }</style><rect\n"),
     )
     counter = write_counter(tmp_path, 1)
 
@@ -334,6 +391,7 @@ def test_template_problems_are_all_listed_before_using_any_serials(
     assert {problem.kind for problem in error.value.problems} == {
         ProblemKind.LAYOUT,
         ProblemKind.SERIAL,
+        ProblemKind.REFERENCE,
     }
     assert rendered_sheets == []
     assert read_next_serial(counter) == 1

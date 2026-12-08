@@ -39,8 +39,9 @@ def read_next_serial(counter: Path) -> int:
     """
     if not counter.exists():
         raise PassDataError(
-            f"No serial counter at {counter}. Create it containing `next_serial = N`, "
-            "where N follows the last serial printed, or 1 if none have been"
+            f"No serial counter at {counter}. If passes have been printed, use their "
+            "counter, since starting again would reissue their serials. "
+            "Before the first pass is printed, create it containing `next_serial = 1`"
         )
     try:
         data = tomllib.loads(counter.read_text(encoding="utf-8"))

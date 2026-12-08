@@ -68,14 +68,14 @@ The Flip's details are in `data/purchaser.toml`, including `signature`, the path
 
 ## Printing passes
 
-Passes print on Avery 16431 sheets: eight 2-1/8" x 5-1/2" tickets with tear-off stubs. Set `SIGNS_PASS_TEMPLATE` to the Inkscape template, under `[env]` in `mise.local.toml`. Then, from the repo root:
+Passes print on Avery 16431 sheets: eight 2-1/8" x 5-1/2" tickets with tear-off stubs. Set `SIGNS_PASS_TEMPLATE` to the Inkscape template, under `[env]` in `mise.local.toml`. Then, from the repo root, or anywhere if you also set `SIGNS_PASS_COUNTER` to the counter's full path:
 
 ```bash
 uv run signs passes --sheets 3                # Three sheets, with the next 24 serials
 uv run signs passes --sheets 1 --first 117    # Reprint a sheet, from serial 000117
 ```
 
-Passes go into `passes.pdf` unless you pass `-o`. Each run takes its serials from the counter, `data/passes.toml`, and advances it. The counter isn't in git, so it stays on the computer that prints passes; back it up. Before the first run, create it:
+Passes go into `passes.pdf` unless you pass `-o`. Each run takes its serials from the counter, `data/passes.toml`, and advances it. The counter isn't in git, so it stays on the computer that prints passes; back it up. If a run says there's no counter but passes have been printed, find it rather than making a new one, which would reissue their serials. Before the very first run, create it:
 
 ```toml
 next_serial = 1

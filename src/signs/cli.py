@@ -133,9 +133,10 @@ def passes(
         int | None,
         typer.Option(min=0, help="First serial, to reprint passes. Defaults to the counter's."),
     ] = None,
-    counter: Annotated[Path, typer.Option(help="TOML file holding the next serial.")] = Path(
-        "data/passes.toml"
-    ),
+    counter: Annotated[
+        Path,
+        typer.Option(envvar="SIGNS_PASS_COUNTER", help="TOML file holding the next serial."),
+    ] = Path("data/passes.toml"),
 ) -> None:
     """Print sheets of passes, each with its own serial, and advance the serial counter."""
     typer.echo("Rendering passes...")

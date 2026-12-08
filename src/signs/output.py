@@ -16,6 +16,8 @@ def check_output(source: Path, dest: Path) -> None:
     """Refuse an output path before any work is done."""
     if dest.is_dir():
         raise RenderError(f"Output path is a directory: {dest}")
+    if not dest.parent.is_dir():
+        raise RenderError(f"Output folder doesn't exist: {dest.parent}")
     if dest.suffix.lower() != ".pdf":
         raise RenderError(f"Output must be a .pdf file: {dest}")
     if dest.exists() and dest.samefile(source):

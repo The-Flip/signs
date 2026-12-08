@@ -92,25 +92,25 @@ Each copy:
 
 The template is checked first:
 
-| Check  | What it catches                                                                         |
-| ------ | --------------------------------------------------------------------------------------- |
-| Page   | A page that isn't the stock's size, or a viewBox that isn't in px, which the grid is in |
-| Serial | No text labeled `serial`, more than one, or one with its digits split across styles     |
+| Check      | What it catches                                                                                                                                            |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Page       | A page that isn't the stock's size, or a viewBox that isn't in px, which the grid is in                                                                    |
+| Serial     | No text labeled `serial`, more than one, or one with its digits split across styles                                                                        |
+| References | CSS in `<style>`, or a shared definition such as a path effect, naming an id on the pass. Copies rename those ids, so the reference would point at nothing |
 
 Then each sheet goes through `render()`, so the usual font and image checks apply, and Inkscape measures every pass on it. A pass that runs outside its ticket, onto the next, is refused. It's measured with its real serial, since a serial can be wider than the template's sample. Any failure stops the run, since every sheet comes from the same template.
 
-The serial counter is `data/passes.toml`, in `serials.py`. It holds `next_serial` and is git-ignored: it stays on the computer that prints passes, so back it up. A missing counter stops the run rather than starting again from 1. The order of a run keeps serials from repeating:
+The serial counter is `data/passes.toml`, or `SIGNS_PASS_COUNTER`, in `serials.py`. It holds `next_serial` and is git-ignored: it stays on the computer that prints passes, so back it up. A missing counter stops the run rather than starting again from 1, since it more likely means the wrong folder than the first run. The order of a run keeps serials from repeating:
 
 1. Read the counter, and work out the serials. Serials past 999999 are refused.
 2. Render and check every sheet. A failure here uses no serials.
 3. Advance the counter, unless it changed since step 1, which means another run may have used the same serials. `--first` never moves it back.
-4. Write the PDF. A failure or interruption here leaves a harmless gap in the serials.
+4. Write the PDF. A failure or interruption here leaves a harmless gap in the serials. A failure names the serials and the `--first` that prints them. The output folder is checked before step 1, so a mistyped `-o` doesn't get this far.
 
 Known limits:
 
 - Two computers with their own counters will hand out the same serials. Print passes from one.
 - The checks can't see where the stock perforates, so artwork straddling the tear between ticket and stub needs a visual look.
-- CSS in a template's `<style>` blocks isn't rewritten for each copy. Inkscape doesn't write ids there.
 
 ## Forms
 

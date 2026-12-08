@@ -209,6 +209,20 @@ def test_passes_refuses_a_bad_counter_and_writes_nothing(tmp_path: Path) -> None
     assert not output.exists()
 
 
+def test_passes_reads_the_counter_named_in_the_environment(tmp_path: Path) -> None:
+    counter = tmp_path / "passes.toml"
+    counter.write_text("next_serial = -5\n")
+
+    result = runner.invoke(
+        app,
+        ["passes", "--sheets", "1", "--template", str(PASS_TEMPLATE)],
+        env={"SIGNS_PASS_COUNTER": str(counter)},
+    )
+
+    assert result.exit_code == 1
+    assert f"{counter} needs next_serial" in result.stderr
+
+
 def test_passes_needs_at_least_one_sheet() -> None:
     result = runner.invoke(app, ["passes", "--sheets", "0", "--template", str(PASS_TEMPLATE)])
 
