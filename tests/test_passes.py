@@ -248,8 +248,13 @@ def test_template_expiry_is_accepted() -> None:
         ("Good until 12/31/2027", "Good until the end of 2027", "one date written M/D/YYYY"),
         ("Good until 12/31/2027", "Good 1/1/2027 to 12/31/2027", "one date written M/D/YYYY"),
         ("12/31/2027", "12/31/<tspan>2027</tspan>", "one date written M/D/YYYY in one style"),
+        (
+            "12/31/2027",
+            "12/31/<tspan>2027</tspan> (issued 1/1/2027)",
+            "one date written M/D/YYYY in one style",
+        ),
     ],
-    ids=["no label", "two labels", "no date", "two dates", "split date"],
+    ids=["no label", "two labels", "no date", "two dates", "split date", "split and whole"],
 )
 def test_template_with_unusable_expiry_is_refused(
     tmp_path: Path, old: str, new: str, message: str

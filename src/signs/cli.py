@@ -162,7 +162,7 @@ def passes(
         typer.Option(
             formats=["%Y-%m-%d"],
             help="Expiry date, YYYY-MM-DD. Defaults to the end of this month next year, "
-            "or for a reprint, the date the passes were first printed with.",
+            "or for a reprint, the date the passes were last printed with.",
         ),
     ] = None,
 ) -> None:

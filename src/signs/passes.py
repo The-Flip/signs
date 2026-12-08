@@ -303,17 +303,16 @@ def check_expiry(artwork: Element) -> list[Problem]:
                 f'The pass needs one text labeled "{EXPIRES_LABEL}", but has {len(fields)}',
             )
         ]
-    dates = sum(
+    needs = f'The text labeled "{EXPIRES_LABEL}" needs one date written M/D/YYYY in one style'
+    dates = len(DATE_TEXT.findall("".join(fields[0].itertext())))
+    if dates != 1:
+        return [Problem(ProblemKind.EXPIRY, f"{needs}, but has {dates}")]
+    # A date split across styles isn't in any one piece, so it can't be replaced
+    whole = sum(
         len(DATE_TEXT.findall(getattr(element, place))) for element, place in text_runs(fields[0])
     )
-    if dates != 1:
-        return [
-            Problem(
-                ProblemKind.EXPIRY,
-                f'The text labeled "{EXPIRES_LABEL}" needs one date written M/D/YYYY in one '
-                f"style, but has {dates}",
-            )
-        ]
+    if whole != 1:
+        return [Problem(ProblemKind.EXPIRY, f"{needs}, but its date is split across styles")]
     return []
 
 
