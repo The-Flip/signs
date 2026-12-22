@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from defusedxml import DefusedXmlException, ElementTree
 
 from signs.problems import RenderError
+from signs.sign_text import MAIN_TEXT, Run, heading_pairs, parse_markdown
 
 if TYPE_CHECKING:
     from xml.etree.ElementTree import Element
@@ -22,53 +23,16 @@ if TYPE_CHECKING:
 type Line = list[Element]
 
 PLACEHOLDER = re.compile(r"%([^%\s]+)%")
-INFO_COLUMN = re.compile(r"Info(\d+)")
-PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
-INLINE_MARKDOWN = re.compile(r"(\*{1,3})((?:\\[*\\]|[^*\\])+)\1|((?:\\[*\\]|[^*\\])+)")
-ESCAPED_CHARACTER = re.compile(r"\\([*\\])")
-MAIN_TEXT = "MainText"
 RICH_TEXT = f"%{MAIN_TEXT}%"
 REPEATED_PLACEHOLDERS = {"Heading", "Info"}
 PARAGRAPH_ENDS = {"para", "trail"}
 FONT_WEIGHTS = {"ExtraLight", "Light", "Regular", "Medium", "SemiBold", "Bold"}
 
 
-@dataclass(frozen=True)
-class Run:
-    """Text that shares one style."""
-
-    text: str
-    bold: bool = False
-    italic: bool = False
-
-
 @dataclass
 class Paragraph:
     lines: list[Line]
     end: Element | None
-
-
-def parse_markdown(text: str) -> list[list[Run]]:
-    """Split the sign's limited markdown into paragraphs of styled runs."""
-    unified = text.replace("\r\n", "\n").replace("\r", "\n").strip()
-    return [parse_paragraph(paragraph) for paragraph in PARAGRAPH_BREAK.split(unified)]
-
-
-def parse_paragraph(text: str) -> list[Run]:
-    if "\n" in text:
-        raise RenderError(f"Main text needs a blank line between paragraphs: {text[:40]}")
-    runs = []
-    position = 0
-    while position < len(text):
-        found = INLINE_MARKDOWN.match(text, position)
-        if found is None:
-            raise RenderError(f"Unmatched markup in main text: {text[position : position + 40]}")
-        marks, styled, plain = found.groups()
-        content = ESCAPED_CHARACTER.sub(r"\1", styled or plain)
-        stars = len(marks or "")  # One is italic, two is bold, three is both
-        runs.append(Run(content, bold=stars >= 2, italic=stars in (1, 3)))
-        position = found.end()
-    return runs
 
 
 def styled_font(font: str, run: Run) -> str:
@@ -131,20 +95,6 @@ def filled_line(line: Line, values: Mapping[str, str]) -> Line:
         if PLACEHOLDER.search(text):
             item.set("CH", fill_text(text, values))
     return filled
-
-
-def heading_pairs(content: Mapping[str, str]) -> list[dict[str, str]]:
-    """Return each heading with its info, in number order, skipping pairs with no info."""
-    numbers = sorted(int(found[1]) for found in map(INFO_COLUMN.fullmatch, content) if found)
-    pairs = []
-    for number in numbers:
-        info = content[f"Info{number}"]
-        heading = content.get(f"Heading{number}", "")
-        if info.strip() and not heading.strip():
-            raise RenderError(f"Info{number} has no heading")
-        if info.strip():
-            pairs.append({"Heading": heading, "Info": info})
-    return pairs
 
 
 def fill_line(line: Line, names: list[str], content: Mapping[str, str]) -> list[Line]:

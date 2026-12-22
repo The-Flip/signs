@@ -76,7 +76,7 @@ Filling a template (`sla_fill.py`):
 - A template placeholder that isn't a CSV column stops the sign, as does a template with no `%MainText%`, an `InfoN` with no heading, or `MainText` markup that doesn't parse. Raw markup can't reach a printed sign.
 - Bold and italic in `MainText` become the matching font in the family, such as `Bai Jamjuree SemiBold Italic`. The template's font must be named `Family Weight`, and the font checks catch a family without that face.
 
-`MainText` is markdown limited to `*italic*`, `**bold**`, `***bold italic***` and blank lines between paragraphs, with `\` escaping a literal `*` or `\`. Other columns are plain text. A blank `Produced`, or a blank `Info` with its `Heading`, drops that line from the sign.
+`sign_text.py` checks what a sign says without a template, so editing and filling share one set of rules. `MainText` is markdown limited to `*italic*`, `**bold**`, `***bold italic***` and blank lines between paragraphs, with `\` escaping a literal `*` or `\`. Other columns are plain text. A blank `Produced`, or a blank `Info` with its `Heading`, drops that line from the sign.
 
 ## Passes
 

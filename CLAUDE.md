@@ -153,6 +153,7 @@ signs/
 │   ├── svg.py     # SVG reading, editing and writing, and the SVG image check
 │   ├── flipfix.py  # Reads machines from the FlipFix API
 │   ├── machines.py  # Sign content, and which machines are ready
+│   ├── sign_text.py  # MainText markup and heading rules, checked without a template
 │   ├── sla_fill.py  # Fills a Scribus template for one machine
 │   ├── machine_signs.py  # Renders machine signs into one PDF
 │   ├── pdf_form.py  # Fills and flattens PDF forms, checking every value
