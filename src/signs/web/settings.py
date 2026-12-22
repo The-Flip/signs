@@ -115,7 +115,10 @@ FLIPFIX_OAUTH_CLIENT_ID = env("FLIPFIX_OAUTH_CLIENT_ID")
 FLIPFIX_OAUTH_CLIENT_SECRET = env("FLIPFIX_OAUTH_CLIENT_SECRET")
 
 # The bearer token programs such as the CLI use. Blank refuses every one.
-SIGNS_API_TOKEN = os.environ.get("SIGNS_API_TOKEN", "")
+SIGNS_API_TOKEN = env("SIGNS_API_TOKEN")
+
+# signs.flipfix reads the machine list's key itself; production just insists on it.
+env("FLIPFIX_API_KEY")
 
 # Signing in as anyone, with any capability, when developing without FlipFix.
 SIGNS_DEV_LOGIN = not PRODUCTION and not (FLIPFIX_OAUTH_CLIENT_ID and FLIPFIX_OAUTH_CLIENT_SECRET)

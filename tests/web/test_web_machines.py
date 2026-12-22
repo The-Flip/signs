@@ -13,7 +13,7 @@ from signs.flipfix import Machine
 from signs.problems import MachineDataError
 from signs.sla_fill import fill_template
 from signs.web.accounts.models import User
-from signs.web.machines import listing
+from signs.web.machines import importing, listing
 from signs.web.machines.editing import EditConflictError, save_sign
 from signs.web.machines.importing import import_signs
 from signs.web.machines.models import FIELD_COLUMNS, SignContent, SignRevision
@@ -52,7 +52,7 @@ def editor(client: Client, sign_in: SignIn) -> User:
 
 
 def saved(asset_id: str = "M0001", **values: str) -> SignContent:
-    save_sign(asset_id, {"title": "Ballyhoo", "main_text": "One", **values}, 0, None)
+    save_sign(asset_id, {"title": "Ballyhoo", "main_text": "One", **values}, 0, saved_by=None)
     return SignContent.objects.get(asset_id=asset_id)
 
 
@@ -76,7 +76,7 @@ def test_a_sign_has_every_column_of_the_machine_data() -> None:
 
 def test_saving_a_new_sign_makes_version_one(sign_in: SignIn) -> None:
     user = sign_in()
-    revision = save_sign("M0001", {"main_text": "One"}, 0, user, "First")
+    revision = save_sign("M0001", {"main_text": "One"}, 0, saved_by=user, note="First")
     assert revision is not None
     assert (revision.number, revision.saved_by, revision.note) == (1, user, "First")
     assert revision.content["MainText"] == "One"
@@ -85,16 +85,16 @@ def test_saving_a_new_sign_makes_version_one(sign_in: SignIn) -> None:
 
 def test_each_save_is_the_next_version_and_keeps_the_last() -> None:
     sign = saved()
-    save_sign("M0001", {"main_text": "Two"}, sign.version, None)
+    save_sign("M0001", {"main_text": "Two"}, sign.version, saved_by=None)
     assert [r.content["MainText"] for r in SignRevision.objects.all()] == ["Two", "One"]
     assert SignContent.objects.get().version == 2
 
 
 def test_a_save_from_an_old_version_is_refused_and_changes_nothing() -> None:
     saved()
-    save_sign("M0001", {"main_text": "Theirs"}, 1, None)
+    save_sign("M0001", {"main_text": "Theirs"}, 1, saved_by=None)
     with pytest.raises(EditConflictError) as raised:
-        save_sign("M0001", {"main_text": "Mine"}, 1, None)
+        save_sign("M0001", {"main_text": "Mine"}, 1, saved_by=None)
     assert raised.value.current.main_text == "Theirs"
     assert SignContent.objects.get().main_text == "Theirs"
     assert SignRevision.objects.count() == 2
@@ -103,18 +103,18 @@ def test_a_save_from_an_old_version_is_refused_and_changes_nothing() -> None:
 def test_creating_a_sign_someone_else_just_created_is_refused() -> None:
     saved()
     with pytest.raises(EditConflictError):
-        save_sign("M0001", {"main_text": "Mine"}, 0, None)
+        save_sign("M0001", {"main_text": "Mine"}, 0, saved_by=None)
 
 
 def test_a_save_that_changes_nothing_makes_no_version() -> None:
     sign = saved()
-    assert save_sign("M0001", {"main_text": "One"}, sign.version, None) is None
+    assert save_sign("M0001", {"main_text": "One"}, sign.version, saved_by=None) is None
     assert SignRevision.objects.count() == 1
 
 
 def test_only_sign_fields_can_be_saved() -> None:
     with pytest.raises(ValueError, match="version"):
-        save_sign("M0001", {"version": "9"}, 0, None)
+        save_sign("M0001", {"version": "9"}, 0, saved_by=None)
 
 
 # ---- Importing ----
@@ -174,6 +174,18 @@ def test_imported_machine_data_fills_a_template(tmp_path: Path) -> None:
     sign = SignContent.objects.get(asset_id="M0001")
     fill_template(TEMPLATE, sign.columns(), tmp_path / "filled.sla")
     assert "Ballyhoo" in (tmp_path / "filled.sla").read_text()
+
+
+def test_an_edit_racing_an_import_stops_the_whole_import(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def edited_meanwhile(asset_id: str, *args: object, **kwargs: object) -> None:
+        raise EditConflictError(SignContent(asset_id=asset_id))
+
+    monkeypatch.setattr(importing, "save_sign", edited_meanwhile)
+    path = write_csv(tmp_path, "asset_id,MainText\nM0001,One\n")
+    with pytest.raises(MachineDataError, match="nothing was imported"):
+        import_signs(path)
 
 
 def test_import_command_reports_failure_as_a_command_error(tmp_path: Path) -> None:
@@ -283,7 +295,7 @@ def test_content_that_would_not_print_is_not_saved(
 def test_a_save_over_someone_elses_shows_what_they_changed(client: Client, editor: User) -> None:
     sign = saved()
     opened = form_data(sign, main_text="Mine")
-    save_sign("M0001", {"title": "Ballyhoo!", "main_text": "Theirs"}, 1, None)
+    save_sign("M0001", {"title": "Ballyhoo!", "main_text": "Theirs"}, 1, saved_by=None)
 
     response = client.post("/machines/M0001/", opened)
 
@@ -297,7 +309,7 @@ def test_a_save_over_someone_elses_shows_what_they_changed(client: Client, edito
 
 def test_an_earlier_version_can_be_restored_through_the_form(client: Client, editor: User) -> None:
     saved()
-    save_sign("M0001", {"main_text": "Two"}, 1, None)
+    save_sign("M0001", {"main_text": "Two"}, 1, saved_by=None)
     response = client.get("/machines/M0001/?revision=1")
     form = response.context["form"]
     assert form["main_text"].value() == "One"
@@ -335,7 +347,7 @@ def test_preview_says_what_is_wrong_with_the_markup(client: Client, editor: User
 
 def test_history_lists_versions_and_what_each_changed(client: Client, editor: User) -> None:
     saved()
-    save_sign("M0001", {"main_text": "Two"}, 1, editor, "Reworded")
+    save_sign("M0001", {"main_text": "Two"}, 1, saved_by=editor, note="Reworded")
     response = client.get("/machines/M0001/history/")
     changes = [(r.number, labels) for r, labels in response.context["changes"]]
     assert changes == [(2, ["Main text"]), (1, ["Title", "Main text"])]
@@ -344,7 +356,7 @@ def test_history_lists_versions_and_what_each_changed(client: Client, editor: Us
 
 def test_a_version_can_be_viewed(client: Client, editor: User) -> None:
     saved()
-    save_sign("M0001", {"main_text": "Two"}, 1, None)
+    save_sign("M0001", {"main_text": "Two"}, 1, saved_by=None)
     response = client.get("/machines/M0001/history/1/")
     assert ("Main text", "One") in response.context["fields"]
     assert not response.context["is_current"]
@@ -370,3 +382,28 @@ def test_api_gives_the_cli_every_sign_by_column(
 
 def test_api_needs_the_service_token(client: Client, editor: User) -> None:
     assert client.get("/api/v1/sign-content/").status_code == 401
+
+
+@pytest.mark.parametrize("number", ["abc", "-1", ""])
+def test_restoring_a_version_that_is_not_a_number_is_not_found(
+    client: Client, editor: User, number: str
+) -> None:
+    saved()
+    assert client.get(f"/machines/M0001/?revision={number}").status_code == 404
+
+
+def test_starting_a_sign_while_flipfix_is_down_says_so(
+    client: Client, editor: User, flipfix: list[Machine]
+) -> None:
+    flipfix.clear()
+    response = client.get("/machines/M0002/")
+    assert response.status_code == 503
+    assert "FlipFix" in response.content.decode()
+
+
+def test_an_existing_sign_can_be_edited_while_flipfix_is_down(
+    client: Client, editor: User, flipfix: list[Machine]
+) -> None:
+    saved()
+    flipfix.clear()
+    assert client.get("/machines/M0001/").status_code == 200

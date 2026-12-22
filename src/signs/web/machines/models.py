@@ -1,5 +1,6 @@
 """What each machine's sign says, and every version of it."""
 
+from collections.abc import Mapping
 from typing import ClassVar
 
 from django.conf import settings
@@ -68,6 +69,10 @@ class SignContent(models.Model):
     def __str__(self) -> str:
         return f"{self.asset_id} {self.title}".strip()
 
+    def field_values(self) -> dict[str, str]:
+        """The content keyed by model field."""
+        return {field: getattr(self, field) for field in FIELD_COLUMNS}
+
     def columns(self) -> SignColumns:
         """The content as templates and the CLI see it, keyed by column."""
         return {
@@ -76,9 +81,15 @@ class SignContent(models.Model):
         }
 
 
-def field_label(field: str) -> str:
-    """A sign field's name as people read it, such as "Main text"."""
-    return next(str(f.verbose_name) for f in SignContent._meta.fields if f.name == field)
+# Each sign field's name as people read it, such as "Main text".
+FIELD_LABELS = {
+    f.name: str(f.verbose_name) for f in SignContent._meta.fields if f.name in FIELD_COLUMNS
+}
+
+
+def changed_fields(before: Mapping[str, str], after: Mapping[str, str]) -> list[str]:
+    """The sign fields that differ, in form order. A missing field counts as blank."""
+    return [field for field in FIELD_COLUMNS if before.get(field, "") != after.get(field, "")]
 
 
 class SignRevision(models.Model):

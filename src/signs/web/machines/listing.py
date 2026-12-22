@@ -53,12 +53,11 @@ def flipfix_machines() -> list[Machine]:
 
 
 def find_machine(asset_id: str) -> Machine | None:
-    """The FlipFix machine with this asset id, or None if FlipFix doesn't know it or can't say."""
-    try:
-        machines = flipfix_machines()
-    except MachineDataError:
-        return None
-    return next((m for m in machines if m.asset_id == asset_id), None)
+    """The FlipFix machine with this asset id, or None if FlipFix doesn't know it.
+
+    Raises `MachineDataError` if FlipFix can't be reached, which isn't the same answer.
+    """
+    return next((m for m in flipfix_machines() if m.asset_id == asset_id), None)
 
 
 def why_not_ready(sign: SignContent | None) -> str | None:

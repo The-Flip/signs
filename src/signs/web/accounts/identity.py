@@ -1,6 +1,6 @@
 """Turning what FlipFix says about a person into a signed-in Signs user."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -10,7 +10,7 @@ from django.http import HttpRequest
 
 from signs.web.accounts.models import User
 from signs.web.accounts.session import store_capabilities
-from signs.web.routing import Capability
+from signs.web.routing import Capability, known_capabilities
 
 CAPABILITIES_CLAIM = "https://flipfix.theflip.museum/capabilities"
 MODEL_BACKEND = "django.contrib.auth.backends.ModelBackend"
@@ -45,12 +45,6 @@ def identity_from_claims(claims: Mapping[str, Any]) -> Identity:
         name=_text(claims, "name"),
         email=_text(claims, "email"),
         capabilities=known_capabilities(slugs),
-    )
-
-
-def known_capabilities(slugs: Iterable[object]) -> frozenset[Capability]:
-    return frozenset(
-        Capability(slug) for slug in slugs if isinstance(slug, str) and slug in Capability
     )
 
 

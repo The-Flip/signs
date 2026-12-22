@@ -56,6 +56,8 @@ uv run signs render-machines M0017          # One changed sign
 uv run signs render-machines --template portrait.sla M0012 M0014 -o portrait.pdf
 ```
 
+It reads sign content from the web app, as `check-machines` does, so it needs the same settings; `--data data/machines.csv` reads the old CSV instead.
+
 Signs go into one PDF, `machine-signs.pdf` by default. Any sign that can't be printed is listed and left out, and the command exits 1, though the PDF of the rest is still written.
 
 ## Filling in a CRT-61

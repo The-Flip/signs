@@ -1,14 +1,17 @@
 {% extends "base.html" %}
 {% load static %}
-{% block title %}{{ form.title.value|default:asset_id }}{% endblock %}
+{% block title %}{{ heading }}{% endblock %}
 {% block head %}<script src="{% static 'signs/machines.js' %}" defer></script>{% endblock %}
 {% block content %}
   <nav class="breadcrumbs"><a href="{% url 'machines' %}">Machine signs</a></nav>
-  <h1>{{ form.title.value|default:machine.name|default:asset_id }}</h1>
+  <h1>{{ heading }}</h1>
   <p class="muted">
-    {{ asset_id }}{% if machine.location %} · {{ machine.location }}{% elif not machine %} · Not in FlipFix{% endif %}
+    {{ asset_id }}{% if machine.location %} · {{ machine.location }}{% elif not machine and not flipfix_error %} · Not in FlipFix{% endif %}
     {% if sign %} · Version {{ sign.version }} · <a href="{% url 'machine-history' asset_id %}">History</a>{% endif %}
   </p>
+  {% if flipfix_error %}
+    <p class="notice notice--warn" role="status">FlipFix couldn't be reached, so where the machine is isn't shown. You can still edit the sign.</p>
+  {% endif %}
   {% if not_ready %}
     <p class="notice notice--warn">Not ready to print: {{ not_ready }}.</p>
   {% else %}
@@ -20,7 +23,7 @@
   {% endif %}
 
   {% if conflict %}
-    <div class="notice notice--bad">
+    <div class="notice notice--bad" role="alert">
       <p><strong>Someone else saved this sign after you opened it.</strong> Your changes aren't saved yet. Here is what they changed:</p>
       <dl class="conflict">
         {% for label, value in conflict %}<dt>{{ label }}</dt><dd>{{ value|default:"(blank)"|linebreaksbr }}</dd>{% endfor %}
@@ -77,9 +80,9 @@
           {% include "machines/_field.html" with field=form.main_text %}
           <p class="field__help">Leave a blank line between paragraphs. <code>*italic*</code>, <code>**bold**</code>, <code>***both***</code>. Type <code>\*</code> for a plain asterisk.</p>
         </div>
-        <section class="main-text__preview" aria-live="polite">
+        <section class="main-text__preview">
           <h2 class="main-text__preview-title">Preview</h2>
-          <div class="preview" data-preview-url="{% url 'machine-preview' asset_id %}">{% include "machines/_preview.html" %}</div>
+          <div class="preview" aria-live="polite" data-preview-url="{% url 'machine-preview' asset_id %}">{% include "machines/_preview.html" %}</div>
           <p class="field__help">Shows the words and their styles, not the printed layout.</p>
         </section>
       </div>

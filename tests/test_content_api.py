@@ -73,3 +73,22 @@ def test_a_csv_can_still_be_read_instead(tmp_path: Path, monkeypatch: pytest.Mon
     path = tmp_path / "machines.csv"
     path.write_text("asset_id,MainText\nM0001,One\n")
     assert read_sign_content(path) == {"M0001": {"asset_id": "M0001", "MainText": "One"}}
+
+
+@pytest.mark.parametrize("url", ["http://signs.example", "ftp://signs.example", "signs.example"])
+@pytest.mark.usefixtures("api_key")
+def test_the_token_is_never_sent_in_the_clear_to_another_computer(
+    monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    monkeypatch.setenv(URL_VARIABLE, url)
+    with pytest.raises(MachineDataError, match="https"):
+        fetch_sign_content(answering({"signs": []}))
+
+
+@pytest.mark.parametrize("url", ["http://localhost:8000", "http://127.0.0.1:8000/"])
+@pytest.mark.usefixtures("api_key")
+def test_a_development_server_on_this_computer_may_use_http(
+    monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    monkeypatch.setenv(URL_VARIABLE, url)
+    assert fetch_sign_content(answering({"signs": [SIGN]})) == {"M0001": SIGN}

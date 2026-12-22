@@ -8,13 +8,19 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from signs.flipfix import Machine
-from signs.problems import SignTextError
+from signs.problems import MachineDataError, SignTextError
 from signs.sign_text import parse_markdown
 from signs.web.accounts.session import signed_in_user
 from signs.web.machines.editing import EditConflictError, save_sign
 from signs.web.machines.forms import SignForm
 from signs.web.machines.listing import find_machine, machine_list, why_not_ready
-from signs.web.machines.models import FIELD_COLUMNS, SignContent, SignRevision, field_label
+from signs.web.machines.models import (
+    FIELD_COLUMNS,
+    FIELD_LABELS,
+    SignContent,
+    SignRevision,
+    changed_fields,
+)
 
 
 @require_GET
@@ -26,8 +32,19 @@ def machines(request: HttpRequest) -> HttpResponse:
 def edit(request: HttpRequest, asset_id: str) -> HttpResponseBase:
     """Edit a machine's sign. A machine without one can be given one if FlipFix knows it."""
     sign = SignContent.objects.filter(asset_id=asset_id).first()
-    machine = find_machine(asset_id)
+    try:
+        machine, flipfix_error = find_machine(asset_id), None
+    except MachineDataError as error:
+        machine, flipfix_error = None, str(error)
     if sign is None and machine is None:
+        if flipfix_error:
+            # Only FlipFix can say whether there's a machine to start a sign for.
+            return render(
+                request,
+                "machines/flipfix_unavailable.html",
+                {"asset_id": asset_id, "flipfix_error": flipfix_error},
+                status=503,
+            )
         raise Http404("FlipFix has no machine with that asset id")
     conflict = None
     restoring = None
@@ -39,8 +56,8 @@ def edit(request: HttpRequest, asset_id: str) -> HttpResponseBase:
                     asset_id,
                     form.sign_values(),
                     form.cleaned_data["version"],
-                    signed_in_user(request),
-                    form.cleaned_data["note"],
+                    saved_by=signed_in_user(request),
+                    note=form.cleaned_data["note"],
                 )
             except EditConflictError as error:
                 conflict = conflict_details(error.current, form.cleaned_data["version"])
@@ -56,10 +73,12 @@ def edit(request: HttpRequest, asset_id: str) -> HttpResponseBase:
                 return redirect("machine-edit", asset_id=asset_id)
     else:
         form, restoring = unbound_form(request, sign, machine)
-    context = {
+    context: dict[str, object] = {
         "asset_id": asset_id,
+        "heading": (sign.title if sign else "") or (machine.name if machine else "") or asset_id,
         "sign": sign,
         "machine": machine,
+        "flipfix_error": flipfix_error,
         "form": form,
         "not_ready": why_not_ready(sign),
         "conflict": conflict,
@@ -76,9 +95,11 @@ def unbound_form(
     version = sign.version if sign else 0
     number = request.GET.get("revision")
     if sign is not None and number is not None:
-        revision = get_object_or_404(sign.revisions, number=number)
-        initial = {**revision.field_values(), "version": version}
-        return SignForm(initial=initial), revision
+        if not number.isdigit():
+            raise Http404("Versions are numbered")
+        restoring = get_object_or_404(sign.revisions, number=int(number))
+        initial = {**restoring.field_values(), "version": version}
+        return SignForm(initial=initial), restoring
     if sign is not None:
         return SignForm(initial={**model_to_dict(sign), "version": version}), None
     title = machine.name if machine else ""
@@ -88,13 +109,9 @@ def unbound_form(
 def conflict_details(current: SignContent, base_version: int) -> list[tuple[str, str]]:
     """What changed between the version the editor started from and the sign now."""
     base = current.revisions.filter(number=base_version).first()
-    before = base.field_values() if base else {}
-    now = current.columns()
-    return [
-        (field_label(field), now[column])
-        for field, column in FIELD_COLUMNS.items()
-        if before.get(field, "") != now[column]
-    ]
+    now = current.field_values()
+    changed = changed_fields(base.field_values() if base else {}, now)
+    return [(FIELD_LABELS[field], now[field]) for field in changed]
 
 
 @require_POST
@@ -115,17 +132,18 @@ def preview_context(text: str) -> dict[str, object]:
 def history(request: HttpRequest, asset_id: str) -> HttpResponse:
     sign = get_object_or_404(SignContent, asset_id=asset_id)
     revisions = list(sign.revisions.select_related("saved_by"))
+    earlier = [*revisions[1:], None]
     changes = [
-        (revision, changed_labels(revision, earlier))
-        for revision, earlier in zip(revisions, [*revisions[1:], None], strict=True)
+        (revision, labels_changed(before, revision))
+        for revision, before in zip(revisions, earlier, strict=True)
     ]
     return render(request, "machines/history.html", {"sign": sign, "changes": changes})
 
 
-def changed_labels(revision: SignRevision, earlier: SignRevision | None) -> list[str]:
-    before = earlier.field_values() if earlier else {}
-    after = revision.field_values()
-    return [field_label(field) for field in FIELD_COLUMNS if before.get(field, "") != after[field]]
+def labels_changed(before: SignRevision | None, after: SignRevision) -> list[str]:
+    """The labels of the fields a revision changed. The first revision changed every filled one."""
+    previous = before.field_values() if before else {}
+    return [FIELD_LABELS[field] for field in changed_fields(previous, after.field_values())]
 
 
 @require_GET
@@ -133,7 +151,7 @@ def revision(request: HttpRequest, asset_id: str, number: int) -> HttpResponse:
     sign = get_object_or_404(SignContent, asset_id=asset_id)
     shown = get_object_or_404(sign.revisions.select_related("saved_by"), number=number)
     values = shown.field_values()
-    fields = [(field_label(field), values[field]) for field in FIELD_COLUMNS]
+    fields = [(FIELD_LABELS[field], values[field]) for field in FIELD_COLUMNS]
     context = {
         "sign": sign,
         "revision": shown,

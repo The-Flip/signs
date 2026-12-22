@@ -2,7 +2,7 @@
 
 Signs manages the printed signs for The Flip museum.
 
-`signs render` turns a template into a PDF, `signs render-machines` merges machine data into a template to print many signs, `signs passes` prints sheets of passes with serials, and `signs crt-61` fills in an official form.
+`signs render` turns a template into a PDF, `signs render-machines` merges machine data into a template to print many signs, `signs passes` prints sheets of passes with serials, and `signs crt-61` fills in an official form. Sign editors change what machine signs say in the [web app](#web).
 
 ## Kinds of Sign
 
@@ -60,7 +60,7 @@ Templates aren't kept in this repo, apart from test fixtures. They live outside 
 Each physical machine gets its own sign, so two machines of the same model need two signs. Rows are joined on FlipFix's `asset_id`, and two machines of one model each have their own row.
 
 - **FlipFix** says which machines exist and where they are. A machine is on the floor when its location is `Museum` or `Coin-op`. Read it through `GET /api/v1/machines/`, with the key in `FLIPFIX_API_KEY` in `mise.local.toml`. That file is git-ignored; never commit the key.
-- **The web app** holds what the sign says, including for machines that are off the floor now, and is the source of truth. Sign editors change it there (see [Machine signs](#machine-signs)). The CLI reads it from `GET /api/v1/sign-content/` on the app at `SIGNS_URL`, with the service token in `SIGNS_API_TOKEN`, through `content_api.py`. Each sign comes keyed by column, just as a CSV row was.
+- **The web app** holds what the sign says, including for machines that are off the floor now, and is the source of truth. Sign editors change it there (see [Machine signs](#machine-signs)). The CLI reads it from `GET /api/v1/sign-content/` on the app at `SIGNS_URL`, which must be https unless it is a development server on this computer, with the service token in `SIGNS_API_TOKEN`, through `content_api.py`. Each sign comes keyed by column, just as a CSV row was.
 - **`data/machines.csv`** held the content before the web app, copied once from the Google Sheet. It's imported into the app once, and `--data` still reads it until the app's content is confirmed in production. Then the CSV and `--data` are removed. Until then, don't edit the CSV: edits there don't reach the app.
 
 `signs check-machines` compares FlipFix with the sign content. A floor machine is incomplete if it has no row, no `MainText`, or placeholder `MainText` in square brackets. It also reports machines at a location it doesn't recognize, so a renamed location can't hide a machine, and rows whose `asset_id` FlipFix doesn't know, since those are probably typos. It lists everything it finds and exits 1 if there's anything to list.
@@ -74,7 +74,7 @@ Filling a template (`sla_fill.py`):
 - The `%Heading%` line repeats for each `HeadingN` with a non-blank `InfoN`.
 - A line whose placeholders are all blank is dropped.
 - `%MainText%` must be alone on its line, so it always gets its markup turned into fonts.
-- A template placeholder that isn't a CSV column stops the sign, as does a template with no `%MainText%`, an `InfoN` with no heading, or `MainText` markup that doesn't parse. Raw markup can't reach a printed sign.
+- A template placeholder that isn't a sign content column stops the sign, as does a template with no `%MainText%`, an `InfoN` with no heading, or `MainText` markup that doesn't parse. Raw markup can't reach a printed sign.
 - Bold and italic in `MainText` become the matching font in the family, such as `Bai Jamjuree SemiBold Italic`. The template's font must be named `Family Weight`, and the font checks catch a family without that face.
 
 `sign_text.py` checks what a sign says without a template, so editing and filling share one set of rules. `MainText` is markdown limited to `*italic*`, `**bold**`, `***bold italic***` and blank lines between paragraphs, with `\` escaping a literal `*` or `\`. Other columns are plain text. A blank `Produced`, or a blank `Info` with its `Heading`, drops that line from the sign.
@@ -161,7 +161,7 @@ The app has a CLI and a web interface, which share the library. To keep that che
 
 `src/signs/web/` is a Django app, rendered on the server, with one stylesheet (`static/signs/styles.css`) and as little JavaScript as possible. It's laid out to work on a phone, a tablet and a desktop. It follows FlipFix's conventions, since the same people work on both. Juice's React app exists because Juice shows live power data, and Signs has nothing live.
 
-`SIGNS_ENVIRONMENT` picks `development` (the default) or `production` in the one settings module, `signs/web/settings.py`. Production refuses to start without `DJANGO_SECRET_KEY`, `DATABASE_URL`, `ALLOWED_HOSTS` and FlipFix's OAuth settings. Development uses `data/web.sqlite3`, which git ignores.
+`SIGNS_ENVIRONMENT` picks `development` (the default) or `production` in the one settings module, `signs/web/settings.py`. Production refuses to start without `DJANGO_SECRET_KEY`, `DATABASE_URL`, `ALLOWED_HOSTS`, `SIGNS_API_TOKEN`, `FLIPFIX_API_KEY` and FlipFix's OAuth settings. Development uses `data/web.sqlite3`, which git ignores.
 
 ### Signing in
 
@@ -192,15 +192,16 @@ Every route is declared with `path()` from `signs/web/routing.py`, which require
 
 ### Machine signs
 
-`signs.web.machines` holds each machine's sign content in Postgres. Editors with `edit_signs` find a machine in a list of FlipFix's machines, grouped by where they are, and edit its sign on one page with a live preview of the main text.
+`signs.web.machines` holds each machine's sign content in the database, which is Postgres in production. Editors with `edit_signs` find a machine in a list of FlipFix's machines, grouped by where they are, and edit its sign on one page with a live preview of the main text.
 
 - **Columns stay the contract.** `SignContent` has a snake_case field for each column of the old CSV, and `columns()` gives the content keyed by column, `MainText`, `Sources/Notes` and so on, since those are what templates name. A test pins the columns to the CSV's header.
+- **The column names are the old CSV's header**, which a test pins.
 - **Content that wouldn't print can't be saved.** The form checks with `sign_text_problems()` from `sign_text.py`, the rules filling a template uses, and marks the field to fix. The preview runs the same parser on the server, so there's no second copy in JavaScript.
 - **Every save is a revision.** `save_sign()` in `editing.py` is the only way content changes. It saves a `SignRevision` holding every column, who saved it and an optional note. The history page shows what each revision changed, and restoring one loads it into the form, so it's checked and saved as a new revision. A save that changes nothing makes no revision.
 - **Edits can't overwrite each other unknowingly.** The form carries the version it started from, and `save_sign()` locks the row and refuses a save from an older version. The page then shows what the other editor changed, and saving again overwrites it deliberately.
-- **FlipFix's machine list is cached for a minute.** If FlipFix can't be reached, the list still shows every sign that has content, and existing signs can still be edited. A sign can only be started for a machine FlipFix knows.
+- **FlipFix's machine list is cached for a minute.** If FlipFix can't be reached, the list still shows every sign that has content, and existing signs can still be edited. A sign can only be started for a machine FlipFix knows, so starting one waits for FlipFix.
 
-`manage.py import_machines data/machines.csv` imports the CSV as each sign's first revision, in one transaction. It refuses signs that already have content unless given `--replace`, and refuses columns the app has no field for, rather than lose them. Content that wouldn't print is imported and listed.
+`manage.py import_machines data/machines.csv` imports the CSV as each sign's first revision, in one transaction. It locks the signs it imports, so an edit on the web can't slip in, and refuses signs that already have content unless given `--replace`, and refuses columns the app has no field for, rather than lose them. Content that wouldn't print is imported and listed.
 
 ### Deployment
 

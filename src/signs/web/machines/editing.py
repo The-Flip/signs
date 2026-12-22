@@ -20,6 +20,7 @@ def save_sign(
     asset_id: str,
     values: Mapping[str, str],
     base_version: int,
+    *,
     saved_by: User | None,
     note: str = "",
 ) -> SignRevision | None:

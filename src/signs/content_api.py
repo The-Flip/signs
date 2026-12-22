@@ -2,17 +2,20 @@
 
 import os
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 
 from signs.api_keys import read_api_key
 from signs.machines import SignContent, load_sign_content
 from signs.problems import MachineDataError
+from signs.sign_text import MAIN_TEXT
 
 URL_VARIABLE = "SIGNS_URL"
 KEY_VARIABLE = "SIGNS_API_TOKEN"
 CONTENT_PATH = "/api/v1/sign-content/"
 TIMEOUT_SECONDS = 30
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 
 def read_sign_content(data: Path | None = None) -> dict[str, SignContent]:
@@ -21,10 +24,13 @@ def read_sign_content(data: Path | None = None) -> dict[str, SignContent]:
 
 
 def content_url() -> str:
+    """The content API's address. Only https carries the token, except to this computer."""
     base = os.environ.get(URL_VARIABLE, "").strip().rstrip("/")
-    if not base.startswith(("https://", "http://")):
+    parts = urlsplit(base)
+    secure = parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in LOCAL_HOSTS)
+    if not (secure and parts.hostname):
         raise MachineDataError(
-            f"Set {URL_VARIABLE} to the web app's address, such as https://signs.theflip.museum"
+            f"Set {URL_VARIABLE} to the web app's https address, such as https://signs.theflip.museum"
         )
     return f"{base}{CONTENT_PATH}"
 
@@ -57,7 +63,7 @@ def content_by_asset_id(signs: object) -> dict[str, SignContent]:
         ):
             raise MachineDataError(f"The web app sent a sign that isn't all text: {sign!r:.80}")
         asset_id = sign.get("asset_id", "")
-        if not asset_id or "MainText" not in sign:
+        if not asset_id or MAIN_TEXT not in sign:
             raise MachineDataError(
                 f"The web app sent a sign without an asset id or main text: {sign!r:.80}"
             )

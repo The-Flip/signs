@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>{% block title %}Signs{% endblock %} · The Flip</title>
     <link rel="stylesheet" href="{% static 'signs/styles.css' %}">
     {% block head %}{% endblock %}
@@ -20,7 +20,7 @@
     </header>
     <main class="page">
       {% if messages %}
-        <ul class="messages">
+        <ul class="messages" role="status">
           {% for message in messages %}
             <li class="message message--{{ message.tags }}">{{ message }}</li>
           {% endfor %}

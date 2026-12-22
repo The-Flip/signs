@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}FlipFix unavailable{% endblock %}
+{% block content %}
+  <nav class="breadcrumbs"><a href="{% url 'machines' %}">Machine signs</a></nav>
+  <h1>{{ asset_id }} has no sign yet</h1>
+  <p class="notice notice--bad">FlipFix couldn't be reached, so Signs can't check there's a machine {{ asset_id }} to start a sign for. Try again in a minute.</p>
+  <p class="muted">{{ flipfix_error }}</p>
+{% endblock %}

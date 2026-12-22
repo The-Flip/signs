@@ -19,10 +19,9 @@ from signs.web.accounts.identity import (
     ClaimsError,
     Identity,
     identity_from_claims,
-    known_capabilities,
     sign_in,
 )
-from signs.web.routing import Capability
+from signs.web.routing import Capability, known_capabilities
 
 log = logging.getLogger(__name__)
 

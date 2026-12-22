@@ -6,7 +6,7 @@ open by forgetting a check.
 """
 
 import functools
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -25,6 +25,13 @@ class Capability(StrEnum):
     EDIT_SIGNS = "edit_signs"
     PRINT_PASSES = "print_passes"
     FILL_CRT61 = "fill_crt61"
+
+
+def known_capabilities(slugs: Iterable[object]) -> frozenset[Capability]:
+    """The capabilities among these slugs, ignoring any this version of Signs doesn't know."""
+    return frozenset(
+        Capability(slug) for slug in slugs if isinstance(slug, str) and slug in Capability
+    )
 
 
 @dataclass(frozen=True)

@@ -20,7 +20,7 @@ RUN uv sync --frozen --no-dev
 
 # Production settings refuse to load without their secrets, though collecting
 # static files uses none of them, so this step gets placeholders.
-RUN DJANGO_SECRET_KEY=unused DATABASE_URL=sqlite:// ALLOWED_HOSTS=localhost \
+RUN DJANGO_SECRET_KEY=unused DATABASE_URL=sqlite:// ALLOWED_HOSTS=localhost SIGNS_API_TOKEN=unused FLIPFIX_API_KEY=unused \
     FLIPFIX_OAUTH_CLIENT_ID=unused FLIPFIX_OAUTH_CLIENT_SECRET=unused \
     python manage.py collectstatic --noinput
 

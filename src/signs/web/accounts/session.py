@@ -6,7 +6,7 @@ from django.core.exceptions import PermissionDenied
 from django.http import HttpRequest
 
 from signs.web.accounts.models import User
-from signs.web.routing import Capability
+from signs.web.routing import Capability, known_capabilities
 
 SESSION_KEY = "capabilities"
 
@@ -20,7 +20,7 @@ def capabilities_of(request: HttpRequest) -> frozenset[Capability]:
     if not request.user.is_authenticated:
         return frozenset()
     stored = request.session.get(SESSION_KEY, [])
-    return frozenset(Capability(slug) for slug in stored if slug in Capability)
+    return known_capabilities(stored if isinstance(stored, list) else [])
 
 
 def signed_in_user(request: HttpRequest) -> User:
