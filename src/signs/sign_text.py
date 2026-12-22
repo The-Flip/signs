@@ -51,29 +51,46 @@ def parse_paragraph(text: str) -> list[Run]:
     return runs
 
 
+@dataclass(frozen=True)
+class TextProblem:
+    """Why a sign couldn't be printed, and the column to fix."""
+
+    column: str
+    message: str
+
+
+def info_numbers(content: Mapping[str, str]) -> list[int]:
+    """The numbers of the `InfoN` columns, in order."""
+    return sorted(int(found[1]) for found in map(INFO_COLUMN.fullmatch, content) if found)
+
+
+def headingless_info(content: Mapping[str, str]) -> list[int]:
+    """The numbers of the `InfoN` that say something, but whose `HeadingN` doesn't."""
+    return [
+        number
+        for number in info_numbers(content)
+        if content[f"Info{number}"].strip() and not content.get(f"Heading{number}", "").strip()
+    ]
+
+
 def heading_pairs(content: Mapping[str, str]) -> list[dict[str, str]]:
     """Return each heading with its info, in number order, skipping pairs with no info."""
-    numbers = sorted(int(found[1]) for found in map(INFO_COLUMN.fullmatch, content) if found)
-    pairs = []
-    for number in numbers:
-        info = content[f"Info{number}"]
-        heading = content.get(f"Heading{number}", "")
-        if info.strip() and not heading.strip():
-            raise SignTextError(f"Info{number} has no heading")
-        if info.strip():
-            pairs.append({"Heading": heading, "Info": info})
-    return pairs
+    if missing := headingless_info(content):
+        raise SignTextError(f"Info{missing[0]} has no heading")
+    return [
+        {"Heading": content[f"Heading{number}"], "Info": content[f"Info{number}"]}
+        for number in info_numbers(content)
+        if content[f"Info{number}"].strip()
+    ]
 
 
-def sign_text_problems(content: Mapping[str, str]) -> list[str]:
+def sign_text_problems(content: Mapping[str, str]) -> list[TextProblem]:
     """Every reason this content couldn't be printed, whatever the template."""
     problems = []
     try:
         parse_markdown(content.get(MAIN_TEXT, ""))
     except SignTextError as error:
-        problems.append(str(error))
-    try:
-        heading_pairs(content)
-    except SignTextError as error:
-        problems.append(str(error))
+        problems.append(TextProblem(MAIN_TEXT, str(error)))
+    for number in headingless_info(content):
+        problems.append(TextProblem(f"Heading{number}", f"Info{number} has no heading"))
     return problems

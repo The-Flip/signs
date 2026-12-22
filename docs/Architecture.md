@@ -189,6 +189,18 @@ Every route is declared with `path()` from `signs/web/routing.py`, which require
 
 `AccessMiddleware` enforces it, and refuses a view that declares nothing, so a forgotten declaration fails closed. A test also fails for any route without one. A signed-in browser is never a service: service routes look only at the bearer token.
 
+### Machine signs
+
+`signs.web.machines` holds each machine's sign content in Postgres. Editors with `edit_signs` find a machine in a list of FlipFix's machines, grouped by where they are, and edit its sign on one page with a live preview of the main text.
+
+- **Columns stay the contract.** `SignContent` has a snake_case field for each column of the old CSV, and `columns()` gives the content keyed by column, `MainText`, `Sources/Notes` and so on, since those are what templates name. A test pins the columns to the CSV's header.
+- **Content that wouldn't print can't be saved.** The form checks with `sign_text_problems()` from `sign_text.py`, the rules filling a template uses, and marks the field to fix. The preview runs the same parser on the server, so there's no second copy in JavaScript.
+- **Every save is a revision.** `save_sign()` in `editing.py` is the only way content changes. It saves a `SignRevision` holding every column, who saved it and an optional note. The history page shows what each revision changed, and restoring one loads it into the form, so it's checked and saved as a new revision. A save that changes nothing makes no revision.
+- **Edits can't overwrite each other unknowingly.** The form carries the version it started from, and `save_sign()` locks the row and refuses a save from an older version. The page then shows what the other editor changed, and saving again overwrites it deliberately.
+- **FlipFix's machine list is cached for a minute.** If FlipFix can't be reached, the list still shows every sign that has content, and existing signs can still be edited. A sign can only be started for a machine FlipFix knows.
+
+`manage.py import_machines data/machines.csv` imports the CSV as each sign's first revision, in one transaction. It refuses signs that already have content unless given `--replace`, and refuses columns the app has no field for, rather than lose them. Content that wouldn't print is imported and listed.
+
 ### Deployment
 
 Railway builds the `Dockerfile` (`railway.toml`) and runs `migrate` before each deploy. Gunicorn serves the app, and WhiteNoise its static files. The image has no Inkscape, Scribus or fonts, since rendering still happens on the CLI.
@@ -196,5 +208,6 @@ Railway builds the `Dockerfile` (`railway.toml`) and runs `migrate` before each 
 To set it up, an admin:
 
 1. Creates the Railway service and its Postgres database, and points the domain at it.
-2. Sets `DJANGO_SECRET_KEY`, `ALLOWED_HOSTS` (the domain), `FLIPFIX_OAUTH_CLIENT_ID`, `FLIPFIX_OAUTH_CLIENT_SECRET` and `SIGNS_API_TOKEN`. Railway sets `DATABASE_URL`.
-3. Registers Signs as an application in FlipFix's admin, as FlipFix's `docs/Auth.md` describes, with `https://<domain>/login/callback/` as its redirect URI. Then creates the capabilities above for it and grants them.
+2. Sets `DJANGO_SECRET_KEY`, `ALLOWED_HOSTS` (the domain), `FLIPFIX_OAUTH_CLIENT_ID`, `FLIPFIX_OAUTH_CLIENT_SECRET`, `FLIPFIX_API_KEY` and `SIGNS_API_TOKEN`. Railway sets `DATABASE_URL`.
+3. Runs `python manage.py import_machines data/machines.csv` once, in the Railway service's shell, with the CSV copied there.
+4. Registers Signs as an application in FlipFix's admin, as FlipFix's `docs/Auth.md` describes, with `https://<domain>/login/callback/` as its redirect URI. Then creates the capabilities above for it and grants them.

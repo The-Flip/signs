@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}History · {{ sign.title|default:sign.asset_id }}{% endblock %}
+{% block content %}
+  <nav class="breadcrumbs"><a href="{% url 'machines' %}">Machine signs</a> › <a href="{% url 'machine-edit' sign.asset_id %}">{{ sign.title|default:sign.asset_id }}</a></nav>
+  <h1>History</h1>
+  <ol class="history">
+    {% for revision, changed in changes %}
+      <li class="history__item">
+        <a href="{% url 'machine-revision' sign.asset_id revision.number %}"><strong>Version {{ revision.number }}</strong></a>
+        {% if forloop.first %}<span class="badge badge--good">Current</span>{% endif %}
+        <span class="muted">{{ revision.saved_at|date:"M j, Y, g:i a" }} · {{ revision.saved_by.display_name|default:"Import" }}</span>
+        {% if revision.note %}<span>{{ revision.note }}</span>{% endif %}
+        <span class="muted">Changed: {{ changed|join:", "|default:"nothing" }}</span>
+      </li>
+    {% endfor %}
+  </ol>
+{% endblock %}

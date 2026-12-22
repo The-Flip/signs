@@ -10,7 +10,11 @@ from datetime import timedelta
 from pathlib import Path
 
 import dj_database_url
+import django_stubs_ext
 from django.core.exceptions import ImproperlyConfigured
+
+# Lets classes such as ModelForm take type parameters at run time, as the stubs do.
+django_stubs_ext.monkeypatch()
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -47,6 +51,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "signs.web",
     "signs.web.accounts",
+    "signs.web.machines",
 ]
 
 MIDDLEWARE = [

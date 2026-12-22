@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Version {{ revision.number }} · {{ sign.title|default:sign.asset_id }}{% endblock %}
+{% block content %}
+  <nav class="breadcrumbs"><a href="{% url 'machines' %}">Machine signs</a> › <a href="{% url 'machine-edit' sign.asset_id %}">{{ sign.title|default:sign.asset_id }}</a> › <a href="{% url 'machine-history' sign.asset_id %}">History</a></nav>
+  <h1>Version {{ revision.number }}</h1>
+  <p class="muted">{{ revision.saved_at|date:"M j, Y, g:i a" }} · {{ revision.saved_by.display_name|default:"Import" }}{% if revision.note %} · {{ revision.note }}{% endif %}</p>
+  {% if is_current %}
+    <p class="notice notice--good">This is the current version.</p>
+  {% else %}
+    <p><a class="button" href="{% url 'machine-edit' sign.asset_id %}?revision={{ revision.number }}">Restore this version</a></p>
+  {% endif %}
+  <dl class="revision">
+    {% for label, value in fields %}
+      <dt>{{ label }}</dt><dd>{{ value|default:"(blank)"|linebreaksbr }}</dd>
+    {% endfor %}
+  </dl>
+{% endblock %}

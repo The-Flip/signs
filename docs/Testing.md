@@ -19,6 +19,7 @@ Integration tests are marked `integration` and drive the real Inkscape and Scrib
 - Put fixtures that several test files share, such as a generated signature image, in `tests/conftest.py`.
 - Keep rendering fixtures in `tests/fixtures/` as real templates, and build failure cases by editing a copy in `tmp_path`.
 - Test web views through pytest-django's `client`. `tests/web/conftest.py` gives every web test FlipFix settings at an address nothing answers, and a `sign_in` fixture that signs the client in with the capabilities you name.
+- Fake FlipFix's machine list in web tests by replacing `listing.fetch_machines`, as `tests/web/test_web_machines.py` does, and clear Django's cache around it.
 - Fake FlipFix's sign-in by replacing `views.flipfix_client` with an object that answers `authorize_access_token` and `userinfo`, as `tests/web/test_web_accounts.py` does.
 - A new route needs no access test of its own unless it does something unusual: `test_every_route_declares_who_may_reach_it` covers the declaration, and the access tests cover each kind.
 - When testing that a check does NOT fire, confirm the test reaches the check: temporarily make the check report a problem for that input, and see the test fail.

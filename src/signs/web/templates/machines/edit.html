@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}{{ form.title.value|default:asset_id }}{% endblock %}
+{% block head %}<script src="{% static 'signs/machines.js' %}" defer></script>{% endblock %}
+{% block content %}
+  <nav class="breadcrumbs"><a href="{% url 'machines' %}">Machine signs</a></nav>
+  <h1>{{ form.title.value|default:machine.name|default:asset_id }}</h1>
+  <p class="muted">
+    {{ asset_id }}{% if machine.location %} · {{ machine.location }}{% elif not machine %} · Not in FlipFix{% endif %}
+    {% if sign %} · Version {{ sign.version }} · <a href="{% url 'machine-history' asset_id %}">History</a>{% endif %}
+  </p>
+  {% if not_ready %}
+    <p class="notice notice--warn">Not ready to print: {{ not_ready }}.</p>
+  {% else %}
+    <p class="notice notice--good">Ready to print.</p>
+  {% endif %}
+
+  {% if restoring %}
+    <p class="notice">This is version {{ restoring.number }}, from {{ restoring.saved_at|date:"M j, Y" }}. Save it to make it the current sign again.</p>
+  {% endif %}
+
+  {% if conflict %}
+    <div class="notice notice--bad">
+      <p><strong>Someone else saved this sign after you opened it.</strong> Your changes aren't saved yet. Here is what they changed:</p>
+      <dl class="conflict">
+        {% for label, value in conflict %}<dt>{{ label }}</dt><dd>{{ value|default:"(blank)"|linebreaksbr }}</dd>{% endfor %}
+      </dl>
+      <p>Saving again replaces their version with yours, so copy anything of theirs you want to keep into the form first.</p>
+    </div>
+  {% endif %}
+
+  {% if form.errors %}
+    <div class="notice notice--bad" role="alert">
+      <p>The sign wasn't saved. Fix these first:</p>
+      <ul>
+        {% for field in form %}{% for error in field.errors %}<li><a href="#{{ field.id_for_label }}">{{ field.label }}</a>: {{ error }}</li>{% endfor %}{% endfor %}
+        {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  <form method="post" class="sign-form" data-unsaved-warning>
+    {% csrf_token %}
+    {{ form.version }}
+    <fieldset>
+      <legend>The machine</legend>
+      <div class="field-grid">
+        {% include "machines/_field.html" with field=form.title %}
+        {% include "machines/_field.html" with field=form.manufacturer %}
+        {% include "machines/_field.html" with field=form.address %}
+        {% include "machines/_field.html" with field=form.month %}
+        {% include "machines/_field.html" with field=form.year %}
+        {% include "machines/_field.html" with field=form.produced %}
+        {% include "machines/_field.html" with field=form.ownership %}
+        {% include "machines/_field.html" with field=form.ipdb_id %}
+        {% include "machines/_field.html" with field=form.illustration %}
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Credits</legend>
+      <p class="field__help">Each line on the sign is a heading and its info, such as "Design by" and a name. A blank info leaves the line off.</p>
+      <div class="field-grid field-grid--pairs">
+        {% include "machines/_field.html" with field=form.heading1 %}
+        {% include "machines/_field.html" with field=form.info1 %}
+        {% include "machines/_field.html" with field=form.heading2 %}
+        {% include "machines/_field.html" with field=form.info2 %}
+        {% include "machines/_field.html" with field=form.heading3 %}
+        {% include "machines/_field.html" with field=form.info3 %}
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>What the sign says</legend>
+      <div class="main-text">
+        <div class="main-text__editor">
+          {% include "machines/_field.html" with field=form.main_text %}
+          <p class="field__help">Leave a blank line between paragraphs. <code>*italic*</code>, <code>**bold**</code>, <code>***both***</code>. Type <code>\*</code> for a plain asterisk.</p>
+        </div>
+        <section class="main-text__preview" aria-live="polite">
+          <h2 class="main-text__preview-title">Preview</h2>
+          <div class="preview" data-preview-url="{% url 'machine-preview' asset_id %}">{% include "machines/_preview.html" %}</div>
+          <p class="field__help">Shows the words and their styles, not the printed layout.</p>
+        </section>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend>For editors</legend>
+      {% include "machines/_field.html" with field=form.sources_notes %}
+      {% include "machines/_field.html" with field=form.note %}
+    </fieldset>
+
+    <div class="save-bar">
+      <span class="muted">{% if sign %}Saving makes version {{ sign.version|add:1 }}{% else %}Saving creates this sign{% endif %}</span>
+      <button class="button" type="submit">Save</button>
+    </div>
+  </form>
+{% endblock %}

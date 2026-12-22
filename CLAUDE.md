@@ -170,7 +170,8 @@ signs/
 │       ├── settings.py  # One settings module; SIGNS_ENVIRONMENT picks the environment
 │       ├── routing.py   # path() with declared access, and the capabilities
 │       ├── middleware.py  # Enforces each route's access
-│       └── accounts/    # Signing in through FlipFix, and the User model
+│       ├── accounts/    # Signing in through FlipFix, and the User model
+│       └── machines/    # Machine sign content, its revisions, and the editing pages
 ├── manage.py      # Django's management commands for the web app
 └── tests/
     └── web/       # Web app tests, with pytest-django

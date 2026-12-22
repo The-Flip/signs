@@ -1,7 +1,13 @@
 import pytest
 
 from signs.problems import SignTextError
-from signs.sign_text import Run, heading_pairs, parse_markdown, sign_text_problems
+from signs.sign_text import (
+    Run,
+    TextProblem,
+    heading_pairs,
+    parse_markdown,
+    sign_text_problems,
+)
 
 
 @pytest.mark.parametrize(
@@ -68,6 +74,6 @@ def test_printable_content_has_no_problems() -> None:
 def test_every_problem_with_content_is_reported() -> None:
     content = {"MainText": "One *two", "Heading1": "", "Info1": "Ray"}
     assert sign_text_problems(content) == [
-        "Unmatched markup in main text: *two",
-        "Info1 has no heading",
+        TextProblem("MainText", "Unmatched markup in main text: *two"),
+        TextProblem("Heading1", "Info1 has no heading"),
     ]
