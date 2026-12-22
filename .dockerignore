@@ -1,0 +1,12 @@
+.git
+.venv
+.mypy_cache
+.pytest_cache
+.ruff_cache
+**/__pycache__
+data
+staticfiles
+tests
+*.pdf
+mise.local.toml
+.env*

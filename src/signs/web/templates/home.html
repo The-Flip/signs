@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+  <h1>Signs</h1>
+  {% if can.edit_signs %}
+    <p>Machine sign editing is on its way.</p>
+  {% else %}
+    <p>There's nothing here for you yet. To edit machine signs, ask a FlipFix admin for the Signs <strong>edit_signs</strong> capability, then sign out and back in.</p>
+  {% endif %}
+{% endblock %}

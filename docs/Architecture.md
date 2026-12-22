@@ -149,8 +149,52 @@ Known limits: only Helvetica fields are measured, and multiline fields are refus
 
 ## Interfaces
 
-The app starts as a CLI and will gain a web interface. To make that cheap:
+The app has a CLI and a web interface, which share the library. To keep that cheap:
 
 - Keep sign logic in library modules under `src/signs/`.
-- Keep `cli.py` thin: parse arguments, call library code, report results.
+- Keep `cli.py` and the web views thin: parse input, call library code, report results.
 - Don't let library code print, prompt, or exit. Return values and raise exceptions, so a web view can call the same code.
+- Library modules never import Django. `signs.web` imports the library, never the other way round.
+
+## Web
+
+`src/signs/web/` is a Django app, rendered on the server, with one stylesheet (`static/signs/styles.css`) and as little JavaScript as possible. It's laid out to work on a phone, a tablet and a desktop. It follows FlipFix's conventions, since the same people work on both. Juice's React app exists because Juice shows live power data, and Signs has nothing live.
+
+`SIGNS_ENVIRONMENT` picks `development` (the default) or `production` in the one settings module, `signs/web/settings.py`. Production refuses to start without `DJANGO_SECRET_KEY`, `DATABASE_URL`, `ALLOWED_HOSTS` and FlipFix's OAuth settings. Development uses `data/web.sqlite3`, which git ignores.
+
+### Signing in
+
+FlipFix signs people in over OpenID Connect, as it does for Juice, through Authlib's Django client with PKCE. FlipFix's endpoints are written into `accounts/flipfix_oidc.py` rather than discovered. Each sign-in creates or updates a `User` keyed by FlipFix's `sub`, with no usable password, and stores the person's capabilities in their session. Sessions last 30 days, so a capability FlipFix takes away lasts until the person signs in again or the session ends.
+
+Without FlipFix's OAuth settings in development, `/login/` goes to a development sign-in instead, where you pick the capabilities to sign in with. Production can't enable it.
+
+### Access
+
+What a person may do in Signs is a FlipFix `AppCapability` for the Signs application:
+
+| Capability     | Allows                           | Granted to             |
+| -------------- | -------------------------------- | ---------------------- |
+| `edit_signs`   | Editing machine sign content     | The sign editors group |
+| `print_passes` | Printing passes (not yet a page) | William                |
+| `fill_crt61`   | Filling CRT-61 (not yet a page)  | William                |
+
+Every route is declared with `path()` from `signs/web/routing.py`, which requires an `access`:
+
+| Access                   | Who                                                      |
+| ------------------------ | -------------------------------------------------------- |
+| `ALWAYS_PUBLIC`          | Anyone. Only signing in and out, and `/healthz`          |
+| `AUTHENTICATED`          | Anyone signed in                                         |
+| `capability(Capability)` | Someone signed in with that capability; others get a 403 |
+| `SERVICE`                | A program with `SIGNS_API_TOKEN` as its bearer token     |
+
+`AccessMiddleware` enforces it, and refuses a view that declares nothing, so a forgotten declaration fails closed. A test also fails for any route without one. A signed-in browser is never a service: service routes look only at the bearer token.
+
+### Deployment
+
+Railway builds the `Dockerfile` (`railway.toml`) and runs `migrate` before each deploy. Gunicorn serves the app, and WhiteNoise its static files. The image has no Inkscape, Scribus or fonts, since rendering still happens on the CLI.
+
+To set it up, an admin:
+
+1. Creates the Railway service and its Postgres database, and points the domain at it.
+2. Sets `DJANGO_SECRET_KEY`, `ALLOWED_HOSTS` (the domain), `FLIPFIX_OAUTH_CLIENT_ID`, `FLIPFIX_OAUTH_CLIENT_SECRET` and `SIGNS_API_TOKEN`. Railway sets `DATABASE_URL`.
+3. Registers Signs as an application in FlipFix's admin, as FlipFix's `docs/Auth.md` describes, with `https://<domain>/login/callback/` as its redirect URI. Then creates the capabilities above for it and grants them.

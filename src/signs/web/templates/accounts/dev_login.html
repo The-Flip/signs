@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Development sign-in{% endblock %}
+{% block content %}
+  <h1>Development sign-in</h1>
+  <p>FlipFix isn't set up here, so sign in as a made-up person with the capabilities you choose.</p>
+  <form method="post" class="stack">
+    {% csrf_token %}
+    <fieldset class="stack">
+      <legend>Capabilities</legend>
+      {% for capability in capabilities %}
+        <label class="check"><input type="checkbox" name="capabilities" value="{{ capability }}" checked> {{ capability }}</label>
+      {% endfor %}
+    </fieldset>
+    <button class="button" type="submit">Sign in</button>
+  </form>
+{% endblock %}

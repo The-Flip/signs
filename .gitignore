@@ -41,3 +41,7 @@ settings.local.json
 
 # Local settings and secrets
 mise.local.toml
+
+# The web app's development database and collected static files
+/data/web.sqlite3
+/staticfiles/

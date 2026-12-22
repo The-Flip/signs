@@ -2,7 +2,7 @@
 
 Manages the signs for The Flip museum. Some signs are static text rendered to PDF; others merge data to generate many printable pages.
 
-It starts as a CLI app and will gain a web interface later. See [`docs/Architecture.md`](docs/Architecture.md).
+It has a CLI and a web interface. See [`docs/Architecture.md`](docs/Architecture.md).
 
 ## Setup
 
@@ -85,6 +85,19 @@ next_serial = 1
 ```
 
 Print one sheet on plain paper and hold it against the stock before printing on it, since printers feed paper slightly off.
+
+## The web app
+
+Run it on your own computer:
+
+```bash
+uv run python manage.py migrate
+uv run python manage.py runserver
+```
+
+Then open <http://localhost:8000>. Without FlipFix's OAuth settings, signing in lets you choose who you are and what you may do. To sign in through FlipFix, set `FLIPFIX_OAUTH_CLIENT_ID` and `FLIPFIX_OAUTH_CLIENT_SECRET` under `[env]` in `mise.local.toml`, for a FlipFix application whose redirect URIs include `http://localhost:8000/login/callback/`.
+
+Deploying it is covered in [`docs/Architecture.md`](docs/Architecture.md#deployment).
 
 ## Fonts
 

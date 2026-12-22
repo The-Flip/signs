@@ -1,0 +1,32 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Signs{% endblock %} · The Flip</title>
+    <link rel="stylesheet" href="{% static 'signs/styles.css' %}">
+    {% block head %}{% endblock %}
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="site-header__name" href="{% url 'home' %}">Signs</a>
+      {% if user.is_authenticated %}
+        <form class="site-header__account" method="post" action="{% url 'logout' %}">
+          {% csrf_token %}
+          <span class="site-header__user">{{ user.display_name }}</span>
+          <button class="button button--quiet" type="submit">Sign out</button>
+        </form>
+      {% endif %}
+    </header>
+    <main class="page">
+      {% if messages %}
+        <ul class="messages">
+          {% for message in messages %}
+            <li class="message message--{{ message.tags }}">{{ message }}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+      {% block content %}{% endblock %}
+    </main>
+  </body>
+</html>
