@@ -141,7 +141,7 @@ This project is in this GitHub repo: <https://github.com/The-Flip/signs>
 
 ```text
 signs/
-├── data/          # Machine sign content and form data, until the app has a data store
+├── data/          # Form data, and the machine CSV until it's retired
 ├── docs/          # Project docs, including the source for CLAUDE.md and AGENTS.md
 ├── scripts/       # Development scripts
 ├── src/signs/     # Application package
@@ -152,6 +152,8 @@ signs/
 │   ├── fonts.py   # Font setup, and the SVG font check
 │   ├── svg.py     # SVG reading, editing and writing, and the SVG image check
 │   ├── flipfix.py  # Reads machines from the FlipFix API
+│   ├── content_api.py  # Reads sign content from the web app's API
+│   ├── api_keys.py  # Reads API keys from the environment
 │   ├── machines.py  # Sign content, and which machines are ready
 │   ├── sign_text.py  # MainText markup and heading rules, checked without a template
 │   ├── sla_fill.py  # Fills a Scribus template for one machine

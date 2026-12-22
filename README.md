@@ -32,7 +32,11 @@ If a template has a missing font or image, or cut-off text in a Scribus file, `s
 
 ## Checking machine signs
 
-Set `FLIPFIX_API_KEY` to a [FlipFix API key](https://github.com/The-Flip/flipfix/blob/main/docs/API.md#obtaining-a-key), under `[env]` in `mise.local.toml`, which git ignores.
+Sign content lives in the web app, and the CLI reads it from there. Under `[env]` in `mise.local.toml`, which git ignores, set:
+
+- `FLIPFIX_API_KEY` to a [FlipFix API key](https://github.com/The-Flip/flipfix/blob/main/docs/API.md#obtaining-a-key)
+- `SIGNS_URL` to the web app's address
+- `SIGNS_API_TOKEN` to the web app's service token
 
 Then, from the repo root, list the floor machines that aren't ready for a sign:
 
@@ -40,7 +44,7 @@ Then, from the repo root, list the floor machines that aren't ready for a sign:
 uv run signs check-machines
 ```
 
-It exits 1 if it finds any. `--data` reads a different CSV.
+It exits 1 if it finds any. `--data data/machines.csv` reads the old CSV instead, until it's retired.
 
 ## Printing machine signs
 

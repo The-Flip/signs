@@ -40,10 +40,12 @@ def test_render_refuses_unknown_file_types() -> None:
     assert "Don't know how to render .txt" in result.stderr
 
 
-def test_check_machines_without_a_key_says_what_to_set(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_check_machines_without_a_key_says_what_to_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.delenv(KEY_VARIABLE, raising=False)
 
-    result = runner.invoke(app, ["check-machines"])
+    result = runner.invoke(app, ["check-machines", "--data", write_machine_data(tmp_path)])
 
     assert result.exit_code == 1
     assert KEY_VARIABLE in result.stderr
@@ -77,6 +79,19 @@ def test_check_machines_lists_incomplete_machines_and_fails(
 
     assert result.exit_code == 1
     assert "M0002 Carom: no row in the machine data" in result.stdout
+
+
+def test_check_machines_reads_content_from_the_web_app_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(cli, "fetch_machines", lambda: [Machine("M0001", "Ballyhoo", "Museum")])
+    content = {"M0001": {"asset_id": "M0001", "MainText": "Written"}}
+    monkeypatch.setattr(cli, "read_sign_content", lambda data: content if data is None else {})
+
+    result = runner.invoke(app, ["check-machines"])
+
+    assert result.exit_code == 0
+    assert "1 of 1 floor machines are ready for a sign" in result.stdout
 
 
 def test_render_machines_refuses_a_bad_output_before_reading_flipfix(

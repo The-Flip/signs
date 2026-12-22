@@ -1,11 +1,14 @@
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+import httpx
 import pytest
 from django.core.cache import cache
 from django.core.management import CommandError, call_command
 from django.test import Client
+from pytest_django.fixtures import Settings
 
+from signs import content_api
 from signs.flipfix import Machine
 from signs.problems import MachineDataError
 from signs.sla_fill import fill_template
@@ -346,3 +349,24 @@ def test_a_version_can_be_viewed(client: Client, editor: User) -> None:
     assert ("Main text", "One") in response.context["fields"]
     assert not response.context["is_current"]
     assert "?revision=1" in response.content.decode()
+
+
+# ---- The API ----
+
+
+def test_api_gives_the_cli_every_sign_by_column(
+    client: Client, web_settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sign = saved(main_text="One *two*")
+    token = web_settings.SIGNS_API_TOKEN
+    response = client.get("/api/v1/sign-content/", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 200
+
+    monkeypatch.setenv(content_api.URL_VARIABLE, "https://signs.test")
+    monkeypatch.setenv(content_api.KEY_VARIABLE, token)
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, content=response.content))
+    assert content_api.fetch_sign_content(transport) == {"M0001": sign.columns()}
+
+
+def test_api_needs_the_service_token(client: Client, editor: User) -> None:
+    assert client.get("/api/v1/sign-content/").status_code == 401

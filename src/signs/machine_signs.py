@@ -5,13 +5,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from signs.content_api import read_sign_content
 from signs.flipfix import Machine, fetch_machines
 from signs.machines import (
     IncompleteMachine,
     PlannedSign,
     SignPlan,
     describe_incomplete,
-    load_sign_content,
     plan_signs,
 )
 from signs.output import check_one_page, check_output, join_pdfs, publish
@@ -68,13 +68,16 @@ def render_signs(plan: SignPlan, template: Path, dest: Path) -> SignRun:
 
 
 def print_machine_signs(
-    template: Path, dest: Path, data: Path, asset_ids: Iterable[str] = ()
+    template: Path, dest: Path, data: Path | None = None, asset_ids: Iterable[str] = ()
 ) -> SignRun:
-    """Print the named machines' signs, or everything ready on the floor, into one PDF."""
+    """Print the named machines' signs, or everything ready on the floor, into one PDF.
+
+    Content comes from the web app, or from the CSV at `data` if given.
+    """
     if template.suffix.lower() != ".sla" or not template.is_file():
         raise RenderError(f"Machine signs need a Scribus template, but found: {template}")
     check_output(template, dest)
-    content = load_sign_content(data)
+    content = read_sign_content(data)
     return render_signs(plan_signs(fetch_machines(), content, asset_ids), template, dest)
 
 
