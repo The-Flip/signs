@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}PDF previews aren't set up{% endblock %}
+{% block content %}
+  <h1>PDF previews aren't set up</h1>
+  <p class="notice notice--warn">Signs has no template to preview with. Set <code>SIGNS_MACHINE_TEMPLATE</code> to the machine signs' Scribus template, as for the CLI's <code>render-machines</code>, and restart the web app.</p>
+{% endblock %}

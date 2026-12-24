@@ -195,17 +195,17 @@ Every route is declared with `path()` from `signs/web/routing.py`, which require
 `signs.web.machines` holds each machine's sign content in the database, which is Postgres in production. Editors with `edit_signs` find a machine in a list of FlipFix's machines, grouped by where they are, and edit its sign on one page with a live preview of the main text.
 
 - **Columns stay the contract.** `SignContent` has a snake_case field for each column of the old CSV, and `columns()` gives the content keyed by column, `MainText`, `Sources/Notes` and so on, since those are what templates name. A test pins the columns to the CSV's header.
-- **The column names are the old CSV's header**, which a test pins.
 - **Content that wouldn't print can't be saved.** The form checks with `sign_text_problems()` from `sign_text.py`, the rules filling a template uses, and marks the field to fix. The preview runs the same parser on the server, so there's no second copy in JavaScript.
 - **Every save is a revision.** `save_sign()` in `editing.py` is the only way content changes. It saves a `SignRevision` holding every column, who saved it and an optional note. The history page shows what each revision changed, and restoring one loads it into the form, so it's checked and saved as a new revision. A save that changes nothing makes no revision.
 - **Edits can't overwrite each other unknowingly.** The form carries the version it started from, and `save_sign()` locks the row and refuses a save from an older version. The page then shows what the other editor changed, and saving again overwrites it deliberately.
+- **The PDF preview is the sign as it would print.** With `SIGNS_MACHINE_TEMPLATE` set, the edit page's Preview PDF button posts the form, saved or not, to `sign.pdf`, which opens in a new tab. The view checks the form, then calls `preview_sign()` in `machine_signs.py`, which fills the template and renders it with the same checks as `render-machines`. If anything would spoil the sign, such as text cut off or a missing font, the tab lists the problems instead of showing a PDF. Rendering takes Scribus a few seconds and holds a worker meanwhile. Without a template, the page offers no PDF preview.
 - **FlipFix's machine list is cached for a minute.** If FlipFix can't be reached, the list still shows every sign that has content, and existing signs can still be edited. A sign can only be started for a machine FlipFix knows, so starting one waits for FlipFix.
 
 `manage.py import_machines data/machines.csv` imports the CSV as each sign's first revision, in one transaction. It locks the signs it imports, so an edit on the web can't slip in, and refuses signs that already have content unless given `--replace`, and refuses columns the app has no field for, rather than lose them. Content that wouldn't print is imported and listed.
 
 ### Deployment
 
-Railway builds the `Dockerfile` and runs `migrate` before each deploy. Gunicorn serves the app, and WhiteNoise its static files. The image has no Inkscape, Scribus or fonts, since rendering still happens on the CLI.
+Railway builds the `Dockerfile` and runs `migrate` before each deploy. Gunicorn serves the app, and WhiteNoise its static files. The image has no Inkscape, Scribus or fonts yet, so production has no PDF preview, and printing happens on the CLI.
 
 `.railway/railway.ts` describes the Railway project, `signs`: the Postgres database, and the `web` service with its build, pre-deploy command, `/healthz` healthcheck and variables. It's Railway's Infrastructure as Code, which replaced `railway.toml`. Railway generates `DJANGO_SECRET_KEY` and `SIGNS_API_TOKEN`, and wires `DATABASE_URL` to the database. It leaves `ALLOWED_HOSTS` and every `FLIPFIX_*` variable alone, so their values stay on Railway, never in the repo. To change the project, run `npm install` in `.railway/` once (mise provides Node), edit the file, then run `railway config plan` and `railway config apply` from the repo root.
 

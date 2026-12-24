@@ -1,7 +1,10 @@
 """Choosing a machine, and editing, previewing and restoring its sign."""
 
+import logging
 import re
+from pathlib import Path
 
+from django.conf import settings
 from django.contrib import messages
 from django.forms.models import model_to_dict
 from django.http import Http404, HttpRequest, HttpResponse
@@ -10,7 +13,9 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from signs.flipfix import Machine
-from signs.problems import MachineDataError, SignTextError
+from signs.machine_signs import preview_sign
+from signs.problems import MachineDataError, RenderError, SignTextError, TemplateCheckError
+from signs.render import describe_problems
 from signs.sign_text import parse_markdown
 from signs.web.accounts.session import signed_in_user
 from signs.web.machines.editing import EditConflictError, save_sign
@@ -22,7 +27,10 @@ from signs.web.machines.models import (
     SignContent,
     SignRevision,
     changed_fields,
+    sign_columns,
 )
+
+logger = logging.getLogger(__name__)
 
 # Short enough that int() always takes it; no sign has a billion versions.
 VERSION_NUMBER = re.compile(r"[0-9]{1,9}")
@@ -89,6 +97,7 @@ def edit(request: HttpRequest, asset_id: str) -> HttpResponseBase:
         "conflict": conflict,
         "restoring": restoring,
         "preview": preview_context(str(form["main_text"].value() or "")),
+        "can_preview_pdf": bool(settings.SIGNS_MACHINE_TEMPLATE),
     }
     return render(request, "machines/edit.html", context)
 
@@ -131,6 +140,44 @@ def preview_context(text: str) -> dict[str, object]:
         return {"paragraphs": parse_markdown(text) if text.strip() else []}
     except SignTextError as error:
         return {"error": str(error)}
+
+
+@require_POST
+def sign_pdf(request: HttpRequest, asset_id: str) -> HttpResponse:
+    """The sign as the form has it, saved or not, rendered as it would print."""
+    if not settings.SIGNS_MACHINE_TEMPLATE:
+        return render(request, "machines/pdf_unavailable.html", status=503)
+    form = SignForm(request.POST)
+    if not form.is_valid():
+        problems = [f"{field.label}: {error}" for field in form for error in field.errors]
+        return pdf_failed(request, asset_id, [*problems, *form.non_field_errors()], 422)
+    content = sign_columns(asset_id, form.sign_values())
+    try:
+        pdf = preview_sign(content, Path(settings.SIGNS_MACHINE_TEMPLATE))
+    except TemplateCheckError as error:
+        return pdf_failed(request, asset_id, describe_problems(error.problems), 422)
+    except RenderError as error:
+        logger.exception("Could not preview the sign for %s", asset_id)
+        return pdf_failed(request, asset_id, [str(error)], 500)
+    filename = asset_id if SAFE_FILENAME.fullmatch(asset_id) else "sign"
+    return HttpResponse(
+        pdf,
+        content_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{filename}.pdf"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+SAFE_FILENAME = re.compile(r"[A-Za-z0-9_-]+")
+
+
+def pdf_failed(
+    request: HttpRequest, asset_id: str, problems: list[str], status: int
+) -> HttpResponse:
+    context = {"asset_id": asset_id, "problems": problems}
+    return render(request, "machines/pdf_failed.html", context, status=status)
 
 
 @require_GET

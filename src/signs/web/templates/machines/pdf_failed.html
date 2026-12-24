@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ asset_id }} couldn't be previewed{% endblock %}
+{% block content %}
+  <h1>The sign couldn't be previewed</h1>
+  <div class="notice notice--bad" role="alert">
+    <p>It wouldn't print as it is, so there's no PDF. Fix these first:</p>
+    <ul>
+      {% for problem in problems %}<li>{{ problem }}</li>{% endfor %}
+    </ul>
+  </div>
+  <p>Close this tab to go back to the sign, which still has your changes. Then preview it again.</p>
+{% endblock %}

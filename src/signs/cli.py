@@ -11,7 +11,7 @@ import typer
 from signs.content_api import read_sign_content
 from signs.crt61 import Seller, default_output, fill_crt61, load_purchaser
 from signs.flipfix import fetch_machines
-from signs.machine_signs import describe_run, print_machine_signs
+from signs.machine_signs import TEMPLATE_VARIABLE, describe_run, print_machine_signs
 from signs.machines import check_floor, describe_floor
 from signs.passes import PassOrder, describe_passes, print_passes
 from signs.problems import (
@@ -93,7 +93,7 @@ def check_machines(
 def render_machines(
     template: Annotated[
         Path,
-        typer.Option(envvar="SIGNS_MACHINE_TEMPLATE", help="Scribus template for these signs."),
+        typer.Option(envvar=TEMPLATE_VARIABLE, help="Scribus template for these signs."),
     ],
     asset_ids: Annotated[
         list[str] | None,
