@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}{{ asset_id }} couldn't be previewed{% endblock %}
+{% block content %}
+  <h1>The sign couldn't be previewed</h1>
+  <p class="notice notice--bad" role="alert">Something went wrong making the PDF, and it isn't anything in the sign. It's been logged for whoever runs Signs.</p>
+  <p>Close this tab to go back to the sign, which still has your changes. Saving still works.</p>
+{% endblock %}

@@ -13,6 +13,8 @@ import dj_database_url
 import django_stubs_ext
 from django.core.exceptions import ImproperlyConfigured
 
+from signs.machine_signs import TEMPLATE_VARIABLE
+
 # Lets classes such as ModelForm take type parameters at run time, as the stubs do.
 django_stubs_ext.monkeypatch()
 
@@ -137,7 +139,8 @@ SIGNS_API_TOKEN = env("SIGNS_API_TOKEN")
 
 # The Scribus template the edit page's PDF preview fills, the one the CLI's
 # render-machines uses. Without one, the edit page offers no PDF preview.
-SIGNS_MACHINE_TEMPLATE = os.environ.get("SIGNS_MACHINE_TEMPLATE", "").strip()
+# Optional, even in production, so it doesn't use env().
+SIGNS_MACHINE_TEMPLATE = os.environ.get(TEMPLATE_VARIABLE, "").strip()
 
 # signs.flipfix reads the machine list's key itself; production just insists on it.
 env("FLIPFIX_API_KEY")

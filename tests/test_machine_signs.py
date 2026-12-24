@@ -117,8 +117,9 @@ def test_a_preview_reports_what_its_checks_found(monkeypatch: pytest.MonkeyPatch
         raise TemplateCheckError([Problem(ProblemKind.OVERFLOW, "Page 1: cut off")])
 
     monkeypatch.setattr(machine_signs, "render", render)
-    with pytest.raises(TemplateCheckError):
+    with pytest.raises(TemplateCheckError) as raised:
         machine_signs.preview_sign(CONTENT, TEMPLATE)
+    assert [problem.message for problem in raised.value.problems] == ["Page 1: cut off"]
 
 
 def test_a_preview_needs_a_scribus_template(tmp_path: Path) -> None:

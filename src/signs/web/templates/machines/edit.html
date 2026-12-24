@@ -101,11 +101,12 @@
 
     <div class="save-bar">
       <span class="muted">{% if sign %}Saving makes version {{ sign.version|add:1 }}{% else %}Saving creates this sign{% endif %}</span>
+      {# Save comes first so Enter in a field saves; the bar shows it last. #}
       <div class="save-bar__actions">
+        <button class="button" type="submit">Save</button>
         {% if can_preview_pdf %}
           <button class="button button--quiet" type="submit" formaction="{% url 'machine-sign-pdf' asset_id %}" formtarget="_blank" data-preview-pdf>Preview PDF</button>
         {% endif %}
-        <button class="button" type="submit">Save</button>
       </div>
     </div>
   </form>

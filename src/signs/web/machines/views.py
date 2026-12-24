@@ -34,6 +34,8 @@ logger = logging.getLogger(__name__)
 
 # Short enough that int() always takes it; no sign has a billion versions.
 VERSION_NUMBER = re.compile(r"[0-9]{1,9}")
+# What a PDF's suggested file name may hold, so an odd asset id can't break the header.
+SAFE_FILENAME = re.compile(r"[A-Za-z0-9_-]+")
 
 
 @require_GET
@@ -97,7 +99,7 @@ def edit(request: HttpRequest, asset_id: str) -> HttpResponseBase:
         "conflict": conflict,
         "restoring": restoring,
         "preview": preview_context(str(form["main_text"].value() or "")),
-        "can_preview_pdf": bool(settings.SIGNS_MACHINE_TEMPLATE),
+        "can_preview_pdf": machine_template() is not None,
     }
     return render(request, "machines/edit.html", context)
 
@@ -144,21 +146,49 @@ def preview_context(text: str) -> dict[str, object]:
 
 @require_POST
 def sign_pdf(request: HttpRequest, asset_id: str) -> HttpResponse:
-    """The sign as the form has it, saved or not, rendered as it would print."""
-    if not settings.SIGNS_MACHINE_TEMPLATE:
+    """The sign as the form has it, saved or not, rendered as it would print.
+
+    Unlike editing, this doesn't ask FlipFix whether the machine exists: a preview
+    saves nothing, so there's nothing to protect.
+    """
+    template = machine_template()
+    if template is None:
         return render(request, "machines/pdf_unavailable.html", status=503)
     form = SignForm(request.POST)
     if not form.is_valid():
-        problems = [f"{field.label}: {error}" for field in form for error in field.errors]
-        return pdf_failed(request, asset_id, [*problems, *form.non_field_errors()], 422)
-    content = sign_columns(asset_id, form.sign_values())
+        return pdf_failed(request, asset_id, form_problems(form))
     try:
-        pdf = preview_sign(content, Path(settings.SIGNS_MACHINE_TEMPLATE))
+        pdf = preview_sign(sign_columns(asset_id, form.sign_values()), template)
     except TemplateCheckError as error:
-        return pdf_failed(request, asset_id, describe_problems(error.problems), 422)
-    except RenderError as error:
+        return pdf_failed(request, asset_id, describe_problems(error.problems))
+    except RenderError:
+        # Nothing the editor can fix, such as a missing template or Scribus failing.
         logger.exception("Could not preview the sign for %s", asset_id)
-        return pdf_failed(request, asset_id, [str(error)], 500)
+        context = {"asset_id": asset_id}
+        return render(request, "machines/pdf_error.html", context, status=500)
+    return pdf_response(pdf, asset_id)
+
+
+def machine_template() -> Path | None:
+    """The Scribus template PDF previews fill, or None if none is set."""
+    configured = settings.SIGNS_MACHINE_TEMPLATE
+    return Path(configured) if configured else None
+
+
+def form_problems(form: SignForm) -> list[str]:
+    """Each of the form's errors, labelled with its field where it has one."""
+    problems = [f"{field.label}: {error}" for field in form for error in field.errors]
+    return [*problems, *form.non_field_errors()]
+
+
+def pdf_failed(request: HttpRequest, asset_id: str, problems: list[str]) -> HttpResponse:
+    """Why the sign wouldn't print as it is, for the editor to fix."""
+    context = {"asset_id": asset_id, "problems": problems}
+    return render(request, "machines/pdf_failed.html", context, status=422)
+
+
+def pdf_response(pdf: bytes, asset_id: str) -> HttpResponse:
+    """The PDF, to show in the browser tab and never keep, since it may not be saved."""
     filename = asset_id if SAFE_FILENAME.fullmatch(asset_id) else "sign"
     return HttpResponse(
         pdf,
@@ -168,16 +198,6 @@ def sign_pdf(request: HttpRequest, asset_id: str) -> HttpResponse:
             "Cache-Control": "no-store",
         },
     )
-
-
-SAFE_FILENAME = re.compile(r"[A-Za-z0-9_-]+")
-
-
-def pdf_failed(
-    request: HttpRequest, asset_id: str, problems: list[str], status: int
-) -> HttpResponse:
-    context = {"asset_id": asset_id, "problems": problems}
-    return render(request, "machines/pdf_failed.html", context, status=status)
 
 
 @require_GET

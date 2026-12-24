@@ -50,9 +50,13 @@ def flipfix(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Machine]]:
 
 
 @pytest.fixture
-def rendered(settings: Settings, monkeypatch: pytest.MonkeyPatch) -> list[SignColumns]:
-    """Each sign content previewed, with Scribus replaced by a stand-in PDF."""
+def template_set(settings: Settings) -> None:
     settings.SIGNS_MACHINE_TEMPLATE = str(TEMPLATE)
+
+
+@pytest.fixture
+def rendered(template_set: None, monkeypatch: pytest.MonkeyPatch) -> list[SignColumns]:
+    """Each sign content previewed, with Scribus replaced by a stand-in PDF."""
     previewed: list[SignColumns] = []
 
     def preview_sign(content: SignColumns, template: Path) -> bytes:
@@ -406,6 +410,7 @@ def test_the_pdf_preview_renders_the_form_as_it_is_without_saving(
     assert response.status_code == 200
     assert response["Content-Type"] == "application/pdf"
     assert response["Content-Disposition"] == 'inline; filename="M0001.pdf"'
+    assert response["Cache-Control"] == "no-store"
     assert response.content == b"%PDF-1.7 stand-in"
     assert rendered == [{**sign.columns(), "MainText": "Unsaved"}]
     assert SignContent.objects.get().version == 1
@@ -429,42 +434,51 @@ def test_content_that_would_not_print_is_listed_instead_of_rendered(
 
 
 @pytest.mark.parametrize(
-    ("error", "status", "message"),
+    ("problem", "advice"),
     [
-        (
-            TemplateCheckError([Problem(ProblemKind.OVERFLOW, "Page 1: text cut off")]),
-            422,
-            "Page 1: text cut off",
-        ),
-        (
-            TemplateCheckError([Problem(ProblemKind.FONT, "Font not available: Arial")]),
-            422,
-            "licensed",
-        ),
-        (RenderError("Scribus failed"), 500, "Scribus failed"),
+        (Problem(ProblemKind.OVERFLOW, "Page 1: text cut off"), ""),
+        (Problem(ProblemKind.FONT, "Font not available: Arial"), "Install missing fonts"),
     ],
 )
+@pytest.mark.usefixtures("template_set")
 def test_a_sign_that_fails_its_checks_says_why(
     client: Client,
     editor: User,
-    settings: Settings,
     monkeypatch: pytest.MonkeyPatch,
-    error: Exception,
-    status: int,
-    message: str,
+    problem: Problem,
+    advice: str,
 ) -> None:
-    settings.SIGNS_MACHINE_TEMPLATE = str(TEMPLATE)
-    failing_preview(monkeypatch, error)
+    failing_preview(monkeypatch, TemplateCheckError([problem]))
     response = client.post("/machines/M0001/sign.pdf", form_data(saved()))
-    assert response.status_code == status
-    assert message in response.content.decode()
+    assert response.status_code == 422
+    assert problem.message in response.content.decode()
+    assert advice in response.content.decode()
+
+
+@pytest.mark.usefixtures("template_set")
+def test_a_failure_the_editor_cannot_fix_is_logged_not_shown(
+    client: Client,
+    editor: User,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    failing_preview(monkeypatch, RenderError("Scribus failed at /srv/templates/sign.sla"))
+    response = client.post("/machines/M0001/sign.pdf", form_data(saved()))
+    assert response.status_code == 500
+    assert "/srv/templates" not in response.content.decode()
+    assert "Scribus failed" in caplog.text
+
+
+def test_an_odd_asset_id_gets_a_plain_file_name(
+    client: Client, editor: User, rendered: list[SignColumns]
+) -> None:
+    response = client.post('/machines/M"1;x/sign.pdf', form_data(None))
+    assert response["Content-Disposition"] == 'inline; filename="sign.pdf"'
 
 
 @pytest.mark.integration
-def test_the_pdf_preview_is_the_sign_scribus_renders(
-    client: Client, editor: User, settings: Settings
-) -> None:
-    settings.SIGNS_MACHINE_TEMPLATE = str(TEMPLATE)
+@pytest.mark.usefixtures("template_set")
+def test_the_pdf_preview_is_the_sign_scribus_renders(client: Client, editor: User) -> None:
     sign = saved(manufacturer="Bally", address="Chicago", month="Jan", year="1932")
     response = client.post(
         "/machines/M0001/sign.pdf", form_data(sign, produced="50,000", ownership="Museum")

@@ -54,7 +54,8 @@ def render_sign(sign: PlannedSign, template: Path, work: Path) -> Path:
     return render_content(sign.content, template, work / f"{sign.machine.asset_id}.sla")
 
 
-def check_template(template: Path) -> None:
+def require_machine_template(template: Path) -> None:
+    """Raise unless `template` is a Scribus file that exists."""
     if template.suffix.lower() != ".sla" or not template.is_file():
         raise RenderError(f"Machine signs need a Scribus template, but found: {template}")
 
@@ -64,7 +65,7 @@ def preview_sign(content: SignContent, template: Path) -> bytes:
 
     The same checks as printing apply, so a preview never hides a problem.
     """
-    check_template(template)
+    require_machine_template(template)
     with TemporaryDirectory(prefix="signs-preview-") as work:
         return render_content(content, template, Path(work) / "sign.sla").read_bytes()
 
@@ -96,7 +97,7 @@ def print_machine_signs(
 
     Content comes from the web app, or from the CSV at `data` if given.
     """
-    check_template(template)
+    require_machine_template(template)
     check_output(template, dest)
     content = read_sign_content(data)
     return render_signs(plan_signs(fetch_machines(), content, asset_ids), template, dest)
