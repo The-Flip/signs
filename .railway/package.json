@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "description": "Railway's SDK, so the Railway CLI can read railway.ts",
+  "type": "module",
+  "dependencies": {
+    "railway": "^3.26.0"
+  }
+}

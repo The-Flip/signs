@@ -42,8 +42,10 @@ function setUpPreview(target) {
           headers: { "X-CSRFToken": csrf },
           credentials: "same-origin",
         });
+        if (!response.ok) return;
+        const html = await response.text();
         // Only the newest answer counts, whatever order they arrive in.
-        if (response.ok && request === latest) target.innerHTML = await response.text();
+        if (request === latest) target.innerHTML = html;
       } catch {
         // The preview is a convenience; saving still checks the text.
       }
@@ -52,7 +54,8 @@ function setUpPreview(target) {
 }
 
 function setUpUnsavedWarning(form) {
-  let dirty = false;
+  // A form sent back unsaved, for errors or a conflict, starts out unsaved.
+  let dirty = form.dataset.unsavedWarning === "unsaved";
   form.addEventListener("input", () => (dirty = true));
   form.addEventListener("submit", () => (dirty = false));
   window.addEventListener("beforeunload", (event) => {

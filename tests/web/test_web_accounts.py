@@ -1,3 +1,4 @@
+import secrets
 from collections.abc import Callable
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -41,7 +42,7 @@ class FakeFlipFix:
     def authorize_access_token(self, request: HttpRequest) -> dict[str, str]:
         if self.error:
             raise self.error
-        return {"access_token": "token"}
+        return {"access_token": secrets.token_hex(16)}
 
     def userinfo(self, token: dict[str, str]) -> dict[str, Any]:
         return self.claims

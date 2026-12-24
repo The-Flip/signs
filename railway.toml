@@ -1,9 +1,0 @@
-# Railway deploys the web app from the Dockerfile. See docs/Architecture.md, "Web".
-[build]
-builder = "DOCKERFILE"
-dockerfilePath = "Dockerfile"
-
-[deploy]
-preDeployCommand = ["python manage.py migrate --noinput"]
-healthcheckPath = "/healthz"
-restartPolicyType = "ON_FAILURE"

@@ -4,8 +4,8 @@
 hosts come from the environment, and production refuses to start without them.
 """
 
-import hashlib
 import os
+import secrets
 from datetime import timedelta
 from pathlib import Path
 
@@ -35,12 +35,23 @@ def env(name: str, default: str = "") -> str:
 
 DEBUG = not PRODUCTION
 
-# A fixed key in development keeps you signed in across reloads. It's derived rather
-# than written out, so it never looks like a real secret.
-SECRET_KEY = env(
-    "DJANGO_SECRET_KEY",
-    "" if PRODUCTION else hashlib.sha256(b"signs development").hexdigest(),
-)
+DEVELOPMENT_SECRET_KEY_FILE = REPO_ROOT / "data" / "web-secret-key"
+
+
+def development_secret_key() -> str:
+    """This computer's own key, made once, so you stay signed in across reloads."""
+    try:
+        created = os.open(DEVELOPMENT_SECRET_KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        pass
+    else:
+        with os.fdopen(created, "w") as file:
+            file.write(secrets.token_urlsafe(50))
+    return DEVELOPMENT_SECRET_KEY_FILE.read_text().strip()
+
+
+# Production refuses to start without one; development makes its own.
+SECRET_KEY = env("DJANGO_SECRET_KEY") or development_secret_key()
 ALLOWED_HOSTS = env("ALLOWED_HOSTS", "" if PRODUCTION else "localhost,127.0.0.1").split(",")
 
 INSTALLED_APPS = [

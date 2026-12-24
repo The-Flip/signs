@@ -22,13 +22,18 @@
     <p class="notice">This is version {{ restoring.number }}, from {{ restoring.saved_at|date:"M j, Y" }}. Save it to make it the current sign again.</p>
   {% endif %}
 
-  {% if conflict %}
+  {% if conflict is not None %}
     <div class="notice notice--bad" role="alert">
-      <p><strong>Someone else saved this sign after you opened it.</strong> Your changes aren't saved yet. Here is what they changed:</p>
-      <dl class="conflict">
-        {% for label, value in conflict %}<dt>{{ label }}</dt><dd>{{ value|default:"(blank)"|linebreaksbr }}</dd>{% endfor %}
-      </dl>
-      <p>Saving again replaces their version with yours, so copy anything of theirs you want to keep into the form first.</p>
+      {% if conflict %}
+        <p><strong>Someone else saved this sign after you opened it.</strong> Your changes aren't saved yet. Here is what they changed:</p>
+        <dl class="conflict">
+          {% for label, value in conflict %}<dt>{{ label }}</dt><dd>{{ value|default:"(blank)"|linebreaksbr }}</dd>{% endfor %}
+        </dl>
+        <p>Saving again replaces their version with yours, so copy anything of theirs you want to keep into the form first.</p>
+      {% else %}
+        <p><strong>Someone else saved this sign after you opened it.</strong> Your changes aren't saved yet. Their changes have since been undone, so the sign reads as it did when you opened it.</p>
+        <p>Save again to keep your changes.</p>
+      {% endif %}
     </div>
   {% endif %}
 
@@ -42,7 +47,7 @@
     </div>
   {% endif %}
 
-  <form method="post" class="sign-form" data-unsaved-warning>
+  <form method="post" class="sign-form" data-unsaved-warning="{% if form.is_bound %}unsaved{% endif %}">
     {% csrf_token %}
     {{ form.version }}
     <fieldset>

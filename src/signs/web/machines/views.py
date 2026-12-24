@@ -95,7 +95,7 @@ def unbound_form(
     version = sign.version if sign else 0
     number = request.GET.get("revision")
     if sign is not None and number is not None:
-        if not number.isdigit():
+        if not (number.isascii() and number.isdigit()):
             raise Http404("Versions are numbered")
         restoring = get_object_or_404(sign.revisions, number=int(number))
         initial = {**restoring.field_values(), "version": version}

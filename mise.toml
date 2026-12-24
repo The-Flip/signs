@@ -1,5 +1,7 @@
 [tools]
+node = "lts"  # Only for Railway's config in .railway/
 python = "3.14"
+railway = "latest"
 uv = "latest"
 
 [tasks.bootstrap]

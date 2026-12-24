@@ -292,6 +292,14 @@ def test_content_that_would_not_print_is_not_saved(
     assert SignContent.objects.get().version == 1
 
 
+def test_a_form_sent_back_unsaved_warns_before_it_is_left(client: Client, editor: User) -> None:
+    sign = saved()
+    opened = client.get("/machines/M0001/").content.decode()
+    refused = client.post("/machines/M0001/", form_data(sign, main_text="*open")).content.decode()
+    assert 'data-unsaved-warning=""' in opened
+    assert 'data-unsaved-warning="unsaved"' in refused
+
+
 def test_a_save_over_someone_elses_shows_what_they_changed(client: Client, editor: User) -> None:
     sign = saved()
     opened = form_data(sign, main_text="Mine")
@@ -307,6 +315,21 @@ def test_a_save_over_someone_elses_shows_what_they_changed(client: Client, edito
     assert response.context["form"]["main_text"].value() == "Mine"
 
 
+def test_a_refused_save_says_so_even_when_their_change_was_undone(
+    client: Client, editor: User
+) -> None:
+    sign = saved()
+    opened = form_data(sign, main_text="Mine")
+    save_sign("M0001", {"main_text": "Theirs"}, 1, saved_by=None)
+    save_sign("M0001", {"main_text": "One"}, 2, saved_by=None)
+
+    response = client.post("/machines/M0001/", opened)
+
+    assert response.context["conflict"] == []
+    assert "Someone else saved this sign" in response.content.decode()
+    assert SignContent.objects.get().main_text == "One"
+
+
 def test_an_earlier_version_can_be_restored_through_the_form(client: Client, editor: User) -> None:
     saved()
     save_sign("M0001", {"main_text": "Two"}, 1, saved_by=None)
@@ -318,9 +341,12 @@ def test_an_earlier_version_can_be_restored_through_the_form(client: Client, edi
     assert SignContent.objects.get().version == 3
 
 
-def test_restoring_a_version_that_does_not_exist_is_not_found(client: Client, editor: User) -> None:
+@pytest.mark.parametrize("number", ["7", "abc", "-1", "²"])
+def test_restoring_a_version_that_does_not_exist_is_not_found(
+    client: Client, editor: User, number: str
+) -> None:
     saved()
-    assert client.get("/machines/M0001/?revision=7").status_code == 404
+    assert client.get("/machines/M0001/", {"revision": number}).status_code == 404
 
 
 # ---- Preview ----

@@ -85,6 +85,16 @@ def test_the_token_is_never_sent_in_the_clear_to_another_computer(
         fetch_sign_content(answering({"signs": []}))
 
 
+@pytest.mark.parametrize("url", ["https://[::1", "https://signs.test:bad"])
+@pytest.mark.usefixtures("api_key")
+def test_an_address_that_is_not_one_says_what_to_set(
+    monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    monkeypatch.setenv(URL_VARIABLE, url)
+    with pytest.raises(MachineDataError, match=URL_VARIABLE):
+        fetch_sign_content(answering({"signs": []}))
+
+
 @pytest.mark.parametrize("url", ["http://localhost:8000", "http://127.0.0.1:8000/"])
 @pytest.mark.usefixtures("api_key")
 def test_a_development_server_on_this_computer_may_use_http(

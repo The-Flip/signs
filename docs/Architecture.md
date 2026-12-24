@@ -161,7 +161,7 @@ The app has a CLI and a web interface, which share the library. To keep that che
 
 `src/signs/web/` is a Django app, rendered on the server, with one stylesheet (`static/signs/styles.css`) and as little JavaScript as possible. It's laid out to work on a phone, a tablet and a desktop. It follows FlipFix's conventions, since the same people work on both. Juice's React app exists because Juice shows live power data, and Signs has nothing live.
 
-`SIGNS_ENVIRONMENT` picks `development` (the default) or `production` in the one settings module, `signs/web/settings.py`. Production refuses to start without `DJANGO_SECRET_KEY`, `DATABASE_URL`, `ALLOWED_HOSTS`, `SIGNS_API_TOKEN`, `FLIPFIX_API_KEY` and FlipFix's OAuth settings. Development uses `data/web.sqlite3`, which git ignores.
+`SIGNS_ENVIRONMENT` picks `development` (the default) or `production` in the one settings module, `signs/web/settings.py`. Production refuses to start without `DJANGO_SECRET_KEY`, `DATABASE_URL`, `ALLOWED_HOSTS`, `SIGNS_API_TOKEN`, `FLIPFIX_API_KEY` and FlipFix's OAuth settings. Development uses `data/web.sqlite3`, and a secret key it makes once in `data/web-secret-key`; git ignores both.
 
 ### Signing in
 
@@ -205,11 +205,13 @@ Every route is declared with `path()` from `signs/web/routing.py`, which require
 
 ### Deployment
 
-Railway builds the `Dockerfile` (`railway.toml`) and runs `migrate` before each deploy. Gunicorn serves the app, and WhiteNoise its static files. The image has no Inkscape, Scribus or fonts, since rendering still happens on the CLI.
+Railway builds the `Dockerfile` and runs `migrate` before each deploy. Gunicorn serves the app, and WhiteNoise its static files. The image has no Inkscape, Scribus or fonts, since rendering still happens on the CLI.
+
+`.railway/railway.ts` describes the Railway project, `signs`: the Postgres database, and the `web` service with its build, pre-deploy command, `/healthz` healthcheck and variables. It's Railway's Infrastructure as Code, which replaced `railway.toml`. Railway generates `DJANGO_SECRET_KEY` and `SIGNS_API_TOKEN`, and wires `DATABASE_URL` to the database. The file marks the rest `preserve()`, so their values stay on Railway, never in the repo. To change the project, run `npm install` in `.railway/` once (mise provides Node), edit the file, then run `railway config plan` and `railway config apply` from the repo root.
 
 To set it up, an admin:
 
-1. Creates the Railway service and its Postgres database, and points the domain at it.
-2. Sets `DJANGO_SECRET_KEY`, `ALLOWED_HOSTS` (the domain), `FLIPFIX_OAUTH_CLIENT_ID`, `FLIPFIX_OAUTH_CLIENT_SECRET`, `FLIPFIX_API_KEY` and `SIGNS_API_TOKEN`. Railway sets `DATABASE_URL`.
+1. Runs `railway config apply` to create the database and service, and points the domain at the service.
+2. Sets `ALLOWED_HOSTS` (the domain), `FLIPFIX_OAUTH_CLIENT_ID`, `FLIPFIX_OAUTH_CLIENT_SECRET` and `FLIPFIX_API_KEY` on the service.
 3. Runs `python manage.py import_machines data/machines.csv` once, in the Railway service's shell, with the CSV copied there.
 4. Registers Signs as an application in FlipFix's admin, as FlipFix's `docs/Auth.md` describes, with `https://<domain>/login/callback/` as its redirect URI. Then creates the capabilities above for it and grants them.

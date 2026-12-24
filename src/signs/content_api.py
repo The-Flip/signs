@@ -2,7 +2,6 @@
 
 import os
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import httpx
 
@@ -26,13 +25,16 @@ def read_sign_content(data: Path | None = None) -> dict[str, SignContent]:
 def content_url() -> str:
     """The content API's address. Only https carries the token, except to this computer."""
     base = os.environ.get(URL_VARIABLE, "").strip().rstrip("/")
-    parts = urlsplit(base)
-    secure = parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in LOCAL_HOSTS)
-    if not (secure and parts.hostname):
+    try:
+        url = httpx.URL(f"{base}{CONTENT_PATH}")
+    except httpx.InvalidURL:
+        url = httpx.URL()  # No address at all, which is refused below.
+    local = url.scheme == "http" and url.host in LOCAL_HOSTS
+    if not (url.host and (url.scheme == "https" or local)):
         raise MachineDataError(
             f"Set {URL_VARIABLE} to the web app's https address, such as https://signs.theflip.museum"
         )
-    return f"{base}{CONTENT_PATH}"
+    return str(url)
 
 
 def fetch_sign_content(transport: httpx.BaseTransport | None = None) -> dict[str, SignContent]:
