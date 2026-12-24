@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Signed out{% endblock %}
+{% block content %}
+  <h1>You're signed out of Signs</h1>
+  <p>You may still be signed in to FlipFix.</p>
+  <p><a class="button" href="{% url 'login' %}">Sign in again</a></p>
+{% endblock %}

@@ -41,3 +41,11 @@ settings.local.json
 
 # Local settings and secrets
 mise.local.toml
+
+# The web app's development database and key, and collected static files
+/data/web.sqlite3
+/data/web-secret-key
+/staticfiles/
+
+# Railway's SDK, installed for railway config plan
+/.railway/node_modules/

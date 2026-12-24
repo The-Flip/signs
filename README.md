@@ -2,7 +2,7 @@
 
 Manages the signs for The Flip museum. Some signs are static text rendered to PDF; others merge data to generate many printable pages.
 
-It starts as a CLI app and will gain a web interface later. See [`docs/Architecture.md`](docs/Architecture.md).
+It has a CLI and a web interface. See [`docs/Architecture.md`](docs/Architecture.md).
 
 ## Setup
 
@@ -32,7 +32,11 @@ If a template has a missing font or image, or cut-off text in a Scribus file, `s
 
 ## Checking machine signs
 
-Set `FLIPFIX_API_KEY` to a [FlipFix API key](https://github.com/The-Flip/flipfix/blob/main/docs/API.md#obtaining-a-key), under `[env]` in `mise.local.toml`, which git ignores.
+Sign content lives in the web app, and the CLI reads it from there. Under `[env]` in `mise.local.toml`, which git ignores, set:
+
+- `FLIPFIX_API_KEY` to a [FlipFix API key](https://github.com/The-Flip/flipfix/blob/main/docs/API.md#obtaining-a-key)
+- `SIGNS_URL` to the web app's address
+- `SIGNS_API_TOKEN` to the web app's service token
 
 Then, from the repo root, list the floor machines that aren't ready for a sign:
 
@@ -40,7 +44,7 @@ Then, from the repo root, list the floor machines that aren't ready for a sign:
 uv run signs check-machines
 ```
 
-It exits 1 if it finds any. `--data` reads a different CSV.
+It exits 1 if it finds any. `--data data/machines.csv` reads the old CSV instead, until it's retired.
 
 ## Printing machine signs
 
@@ -51,6 +55,8 @@ uv run signs render-machines                # Everything ready on the floor
 uv run signs render-machines M0017          # One changed sign
 uv run signs render-machines --template portrait.sla M0012 M0014 -o portrait.pdf
 ```
+
+It reads sign content from the web app, as `check-machines` does, so it needs the same settings; `--data data/machines.csv` reads the old CSV instead.
 
 Signs go into one PDF, `machine-signs.pdf` by default. Any sign that can't be printed is listed and left out, and the command exits 1, though the PDF of the rest is still written.
 
@@ -85,6 +91,19 @@ next_serial = 1
 ```
 
 Print one sheet on plain paper and hold it against the stock before printing on it, since printers feed paper slightly off.
+
+## The web app
+
+Run it on your own computer:
+
+```bash
+uv run python manage.py migrate
+uv run python manage.py runserver
+```
+
+Then open <http://localhost:8000>. Without FlipFix's OAuth settings, signing in lets you choose who you are and what you may do. To sign in through FlipFix, set `FLIPFIX_OAUTH_CLIENT_ID` and `FLIPFIX_OAUTH_CLIENT_SECRET` under `[env]` in `mise.local.toml`, for a FlipFix application whose redirect URIs include `http://localhost:8000/login/callback/`.
+
+Deploying it is covered in [`docs/Architecture.md`](docs/Architecture.md#deployment).
 
 ## Fonts
 

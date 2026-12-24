@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Not allowed{% endblock %}
+{% block content %}
+  <h1>You can't open this page</h1>
+  {% if capability %}
+    <p>It needs the Signs <strong>{{ capability }}</strong> capability. Ask a FlipFix admin to grant it, then sign out and back in.</p>
+  {% else %}
+    <p>This page isn't set up for anyone to open.</p>
+  {% endif %}
+  <p><a href="{% url 'home' %}">Back to Signs</a></p>
+{% endblock %}

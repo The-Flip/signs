@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Sign-in failed{% endblock %}
+{% block content %}
+  <h1>Sign-in didn't work</h1>
+  <p>FlipFix didn't finish signing you in. This can happen if the sign-in page sat open too long.</p>
+  <p><a class="button" href="{% url 'login' %}">Try again</a></p>
+{% endblock %}

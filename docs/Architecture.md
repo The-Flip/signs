@@ -2,7 +2,7 @@
 
 Signs manages the printed signs for The Flip museum.
 
-`signs render` turns a template into a PDF, `signs render-machines` merges machine data into a template to print many signs, `signs passes` prints sheets of passes with serials, and `signs crt-61` fills in an official form.
+`signs render` turns a template into a PDF, `signs render-machines` merges machine data into a template to print many signs, `signs passes` prints sheets of passes with serials, and `signs crt-61` fills in an official form. Sign editors change what machine signs say in the [web app](#web).
 
 ## Kinds of Sign
 
@@ -60,9 +60,10 @@ Templates aren't kept in this repo, apart from test fixtures. They live outside 
 Each physical machine gets its own sign, so two machines of the same model need two signs. Rows are joined on FlipFix's `asset_id`, and two machines of one model each have their own row.
 
 - **FlipFix** says which machines exist and where they are. A machine is on the floor when its location is `Museum` or `Coin-op`. Read it through `GET /api/v1/machines/`, with the key in `FLIPFIX_API_KEY` in `mise.local.toml`. That file is git-ignored; never commit the key.
-- **`data/machines.csv`** holds what the sign says, including for machines that are off the floor now. It's a stopgap until the app has a data store, and it's now the source of truth: it was copied once from the Google Sheet, so edit the CSV rather than the sheet.
+- **The web app** holds what the sign says, including for machines that are off the floor now, and is the source of truth. Sign editors change it there (see [Machine signs](#machine-signs)). The CLI reads it from `GET /api/v1/sign-content/` on the app at `SIGNS_URL`, which must be https unless it is a development server on this computer, with the service token in `SIGNS_API_TOKEN`, through `content_api.py`. Each sign comes keyed by column, just as a CSV row was.
+- **`data/machines.csv`** held the content before the web app, copied once from the Google Sheet. It's imported into the app once, and `--data` still reads it until the app's content is confirmed in production. Then the CSV and `--data` are removed. Until then, don't edit the CSV: edits there don't reach the app.
 
-`signs check-machines` compares the two. A floor machine is incomplete if it has no row, no `MainText`, or placeholder `MainText` in square brackets. It also reports machines at a location it doesn't recognize, so a renamed location can't hide a machine, and rows whose `asset_id` FlipFix doesn't know, since those are probably typos. It lists everything it finds and exits 1 if there's anything to list.
+`signs check-machines` compares FlipFix with the sign content. A floor machine is incomplete if it has no row, no `MainText`, or placeholder `MainText` in square brackets. It also reports machines at a location it doesn't recognize, so a renamed location can't hide a machine, and rows whose `asset_id` FlipFix doesn't know, since those are probably typos. It lists everything it finds and exits 1 if there's anything to list.
 
 `signs render-machines` prints signs into one PDF using one template, so a run covers either a single changed sign or a whole batch. With no asset ids it prints everything ready on the floor. A named machine prints wherever it is, so a sign can be ready before the machine comes back. Machines that need another template get their own run with `--template`.
 
@@ -73,10 +74,10 @@ Filling a template (`sla_fill.py`):
 - The `%Heading%` line repeats for each `HeadingN` with a non-blank `InfoN`.
 - A line whose placeholders are all blank is dropped.
 - `%MainText%` must be alone on its line, so it always gets its markup turned into fonts.
-- A template placeholder that isn't a CSV column stops the sign, as does a template with no `%MainText%`, an `InfoN` with no heading, or `MainText` markup that doesn't parse. Raw markup can't reach a printed sign.
+- A template placeholder that isn't a sign content column stops the sign, as does a template with no `%MainText%`, an `InfoN` with no heading, or `MainText` markup that doesn't parse. Raw markup can't reach a printed sign.
 - Bold and italic in `MainText` become the matching font in the family, such as `Bai Jamjuree SemiBold Italic`. The template's font must be named `Family Weight`, and the font checks catch a family without that face.
 
-`MainText` is markdown limited to `*italic*`, `**bold**`, `***bold italic***` and blank lines between paragraphs, with `\` escaping a literal `*` or `\`. Other columns are plain text. A blank `Produced`, or a blank `Info` with its `Heading`, drops that line from the sign.
+`sign_text.py` checks what a sign says without a template, so editing and filling share one set of rules. `MainText` is markdown limited to `*italic*`, `**bold**`, `***bold italic***` and blank lines between paragraphs, with `\` escaping a literal `*` or `\`. Other columns are plain text. A blank `Produced`, or a blank `Info` with its `Heading`, drops that line from the sign.
 
 ## Passes
 
@@ -149,8 +150,69 @@ Known limits: only Helvetica fields are measured, and multiline fields are refus
 
 ## Interfaces
 
-The app starts as a CLI and will gain a web interface. To make that cheap:
+The app has a CLI and a web interface, which share the library. To keep that cheap:
 
 - Keep sign logic in library modules under `src/signs/`.
-- Keep `cli.py` thin: parse arguments, call library code, report results.
+- Keep `cli.py` and the web views thin: parse input, call library code, report results.
 - Don't let library code print, prompt, or exit. Return values and raise exceptions, so a web view can call the same code.
+- Library modules never import Django. `signs.web` imports the library, never the other way round.
+
+## Web
+
+`src/signs/web/` is a Django app, rendered on the server, with one stylesheet (`static/signs/styles.css`) and as little JavaScript as possible. It's laid out to work on a phone, a tablet and a desktop. It follows FlipFix's conventions, since the same people work on both. Juice's React app exists because Juice shows live power data, and Signs has nothing live.
+
+`SIGNS_ENVIRONMENT` picks `development` (the default) or `production` in the one settings module, `signs/web/settings.py`. Production refuses to start without `DJANGO_SECRET_KEY`, `DATABASE_URL`, `ALLOWED_HOSTS`, `SIGNS_API_TOKEN`, `FLIPFIX_API_KEY` and FlipFix's OAuth settings. Development uses `data/web.sqlite3`, and a secret key it makes once in `data/web-secret-key`; git ignores both.
+
+### Signing in
+
+FlipFix signs people in over OpenID Connect, as it does for Juice, through Authlib's Django client with PKCE. FlipFix's endpoints are written into `accounts/flipfix_oidc.py` rather than discovered. Each sign-in creates or updates a `User` keyed by FlipFix's `sub`, with no usable password, and stores the person's capabilities in their session. Sessions last 30 days, so a capability FlipFix takes away lasts until the person signs in again or the session ends.
+
+Without FlipFix's OAuth settings in development, `/login/` goes to a development sign-in instead, where you pick the capabilities to sign in with. Production can't enable it.
+
+### Access
+
+What a person may do in Signs is a FlipFix `AppCapability` for the Signs application:
+
+| Capability     | Allows                           | Granted to             |
+| -------------- | -------------------------------- | ---------------------- |
+| `edit_signs`   | Editing machine sign content     | The sign editors group |
+| `print_passes` | Printing passes (not yet a page) | William                |
+| `fill_crt61`   | Filling CRT-61 (not yet a page)  | William                |
+
+Every route is declared with `path()` from `signs/web/routing.py`, which requires an `access`:
+
+| Access                   | Who                                                      |
+| ------------------------ | -------------------------------------------------------- |
+| `ALWAYS_PUBLIC`          | Anyone. Only signing in and out, and `/healthz`          |
+| `AUTHENTICATED`          | Anyone signed in                                         |
+| `capability(Capability)` | Someone signed in with that capability; others get a 403 |
+| `SERVICE`                | A program with `SIGNS_API_TOKEN` as its bearer token     |
+
+`AccessMiddleware` enforces it, and refuses a view that declares nothing, so a forgotten declaration fails closed. A test also fails for any route without one. A signed-in browser is never a service: service routes look only at the bearer token.
+
+### Machine signs
+
+`signs.web.machines` holds each machine's sign content in the database, which is Postgres in production. Editors with `edit_signs` find a machine in a list of FlipFix's machines, grouped by where they are, and edit its sign on one page with a live preview of the main text.
+
+- **Columns stay the contract.** `SignContent` has a snake_case field for each column of the old CSV, and `columns()` gives the content keyed by column, `MainText`, `Sources/Notes` and so on, since those are what templates name. A test pins the columns to the CSV's header.
+- **The column names are the old CSV's header**, which a test pins.
+- **Content that wouldn't print can't be saved.** The form checks with `sign_text_problems()` from `sign_text.py`, the rules filling a template uses, and marks the field to fix. The preview runs the same parser on the server, so there's no second copy in JavaScript.
+- **Every save is a revision.** `save_sign()` in `editing.py` is the only way content changes. It saves a `SignRevision` holding every column, who saved it and an optional note. The history page shows what each revision changed, and restoring one loads it into the form, so it's checked and saved as a new revision. A save that changes nothing makes no revision.
+- **Edits can't overwrite each other unknowingly.** The form carries the version it started from, and `save_sign()` locks the row and refuses a save from an older version. The page then shows what the other editor changed, and saving again overwrites it deliberately.
+- **FlipFix's machine list is cached for a minute.** If FlipFix can't be reached, the list still shows every sign that has content, and existing signs can still be edited. A sign can only be started for a machine FlipFix knows, so starting one waits for FlipFix.
+
+`manage.py import_machines data/machines.csv` imports the CSV as each sign's first revision, in one transaction. It locks the signs it imports, so an edit on the web can't slip in, and refuses signs that already have content unless given `--replace`, and refuses columns the app has no field for, rather than lose them. Content that wouldn't print is imported and listed.
+
+### Deployment
+
+Railway builds the `Dockerfile` and runs `migrate` before each deploy. Gunicorn serves the app, and WhiteNoise its static files. The image has no Inkscape, Scribus or fonts, since rendering still happens on the CLI.
+
+`.railway/railway.ts` describes the Railway project, `signs`: the Postgres database, and the `web` service with its build, pre-deploy command, `/healthz` healthcheck and variables. It's Railway's Infrastructure as Code, which replaced `railway.toml`. Railway generates `DJANGO_SECRET_KEY` and `SIGNS_API_TOKEN`, and wires `DATABASE_URL` to the database. It leaves `ALLOWED_HOSTS` and every `FLIPFIX_*` variable alone, so their values stay on Railway, never in the repo. To change the project, run `npm install` in `.railway/` once (mise provides Node), edit the file, then run `railway config plan` and `railway config apply` from the repo root.
+
+To set it up, an admin:
+
+1. From the repo root, runs `railway login`, then `railway link --project signs` to pick the Railway project, which already exists in The Flip's workspace.
+2. Runs `railway config apply` to create the database and service, and points the domain at the service.
+3. Sets `ALLOWED_HOSTS` (the domain), `FLIPFIX_OAUTH_CLIENT_ID`, `FLIPFIX_OAUTH_CLIENT_SECRET` and `FLIPFIX_API_KEY` on the service, and `FLIPFIX_URL` only to use another FlipFix. The file leaves these to Railway, so `railway config plan` warns that they match nothing until they're set.
+4. Runs `python manage.py import_machines data/machines.csv` once, in the Railway service's shell, with the CSV copied there.
+5. Registers Signs as an application in FlipFix's admin, as FlipFix's `docs/Auth.md` describes, with `https://<domain>/login/callback/` as its redirect URI. Then creates the capabilities above for it and grants them.

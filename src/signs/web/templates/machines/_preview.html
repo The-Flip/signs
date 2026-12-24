@@ -1,0 +1,7 @@
+{% if preview.error %}
+  <p class="notice notice--bad">{{ preview.error }}</p>
+{% elif preview.paragraphs %}
+  {% for paragraph in preview.paragraphs %}<p>{% for run in paragraph %}{% if run.bold and run.italic %}<strong><em>{{ run.text }}</em></strong>{% elif run.bold %}<strong>{{ run.text }}</strong>{% elif run.italic %}<em>{{ run.text }}</em>{% else %}{{ run.text }}{% endif %}{% endfor %}</p>{% endfor %}
+{% else %}
+  <p class="muted">No main text yet.</p>
+{% endif %}

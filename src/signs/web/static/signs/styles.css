@@ -1,0 +1,469 @@
+/* Signs: the one stylesheet. Colors, spacing and type come from the tokens below. */
+
+/* ---- Tokens ---- */
+:root {
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-size: 1rem; /* 16px: smaller inputs make iOS zoom on focus */
+  --line-height: 1.5;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  --radius: 0.5rem;
+  --touch: 2.75rem; /* 44px, the smallest comfortable touch target */
+  --page-width: 60rem;
+
+  --color-bg: #f7f7f5;
+  --color-surface: #ffffff;
+  --color-text: #1c1c1a;
+  --color-muted: #5f5f5a;
+  --color-border: #d6d6d0;
+  --color-accent: #1f5fbf;
+  --color-accent-text: #ffffff;
+  --color-good: #1d7a3a;
+  --color-warn: #9a5b00;
+  --color-bad: #b3261e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #161615;
+    --color-surface: #222220;
+    --color-text: #ecece8;
+    --color-muted: #a8a8a0;
+    --color-border: #3d3d39;
+    --color-accent: #7aa7ec;
+    --color-accent-text: #0d1a2e;
+    --color-good: #6cc48a;
+    --color-warn: #e0a84a;
+    --color-bad: #f08a80;
+  }
+}
+
+/* ---- Base ---- */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
+  font-size: var(--font-size);
+  line-height: var(--line-height);
+}
+
+a {
+  color: var(--color-accent);
+}
+
+h1 {
+  font-size: 1.5rem;
+  line-height: 1.25;
+  margin: 0 0 var(--space-4);
+}
+
+input,
+select,
+textarea,
+button {
+  font: inherit;
+}
+
+/* One focus ring everywhere, for keyboards; links styled as rows and buttons lose the default. */
+:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* ---- Layout ---- */
+.page {
+  max-width: var(--page-width);
+  margin: 0 auto;
+  padding: var(--space-4);
+}
+
+.stack > * + * {
+  margin-top: var(--space-4);
+}
+
+/* ---- Site header ---- */
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.site-header__name {
+  color: var(--color-text);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.site-header__account {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.site-header__user {
+  color: var(--color-muted);
+}
+
+/* ---- Buttons ---- */
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch);
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-accent);
+  border-radius: var(--radius);
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button--quiet {
+  background: transparent;
+  border-color: var(--color-border);
+  color: var(--color-text);
+}
+
+/* ---- Forms ---- */
+fieldset {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  padding: var(--space-4);
+  margin: 0;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--touch);
+}
+
+/* ---- Messages ---- */
+.messages {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 var(--space-4);
+}
+
+.message {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.message--success {
+  border-color: var(--color-good);
+}
+
+.message--error {
+  border-color: var(--color-bad);
+}
+
+h2 {
+  font-size: 1.125rem;
+  line-height: 1.3;
+  margin: var(--space-6) 0 var(--space-3);
+}
+
+code {
+  font-size: 0.9em;
+  padding: 0 var(--space-1);
+  border-radius: 0.25rem;
+  background: var(--color-bg);
+}
+
+.muted {
+  color: var(--color-muted);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ---- Navigation ---- */
+.breadcrumbs {
+  margin-bottom: var(--space-2);
+  color: var(--color-muted);
+}
+
+/* ---- Cards (home) ---- */
+.cards {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.card span {
+  color: var(--color-muted);
+}
+
+/* ---- Notices and badges ---- */
+.notice {
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-left-width: 0.25rem;
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  margin: 0 0 var(--space-4);
+}
+
+.notice p:first-child {
+  margin-top: 0;
+}
+
+.notice p:last-child {
+  margin-bottom: 0;
+}
+
+.notice--good {
+  border-left-color: var(--color-good);
+}
+
+.notice--warn {
+  border-left-color: var(--color-warn);
+}
+
+.notice--bad {
+  border-left-color: var(--color-bad);
+}
+
+.badge {
+  display: inline-block;
+  padding: 0 var(--space-2);
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.badge--good {
+  color: var(--color-good);
+}
+
+.badge--warn {
+  color: var(--color-warn);
+}
+
+/* ---- Machine list ---- */
+.machine-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.machine-list li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+.machine-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 var(--space-3);
+  align-items: center;
+  min-height: var(--touch);
+  padding: var(--space-3) var(--space-4);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.machine-row__name {
+  font-weight: 600;
+}
+
+.machine-row__meta {
+  grid-row: 2;
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+/* The reason a sign isn't ready is the useful part, so it wraps rather than being cut. */
+.machine-row .badge {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  max-width: 12rem;
+  white-space: normal;
+  text-align: center;
+}
+
+/* ---- Fields ---- */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-bottom: var(--space-4);
+}
+
+.field__label {
+  font-weight: 600;
+}
+
+.field input:not([type="checkbox"]),
+.field textarea {
+  width: 100%;
+  min-height: var(--touch);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.field textarea {
+  resize: vertical;
+  line-height: var(--line-height);
+}
+
+.field__help {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+.field__error {
+  color: var(--color-bad);
+  font-weight: 600;
+}
+
+.field--error input,
+.field--error textarea {
+  border-color: var(--color-bad);
+}
+
+.field-grid {
+  display: grid;
+  gap: 0 var(--space-4);
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 40rem) {
+  .field-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 60rem) {
+  .field-grid:not(.field-grid--pairs) {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+/* ---- Sign form ---- */
+.sign-form fieldset {
+  margin-bottom: var(--space-6);
+  background: var(--color-surface);
+}
+
+.sign-form legend {
+  padding: 0 var(--space-2);
+  font-weight: 700;
+}
+
+.main-text {
+  display: grid;
+  gap: var(--space-4);
+}
+
+@media (min-width: 60rem) {
+  .main-text {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .main-text textarea {
+    min-height: 32rem;
+  }
+}
+
+.main-text__preview-title {
+  margin-top: 0;
+  font-size: 1rem;
+}
+
+.preview {
+  padding: var(--space-3) var(--space-4);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius);
+  font-size: 1.0625rem;
+  line-height: 1.6;
+}
+
+/* Stays in reach at the bottom of a phone screen, where a long form ends far away. */
+.save-bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom));
+  margin: 0 calc(-1 * var(--space-4));
+  background: var(--color-surface);
+  border-top: 1px solid var(--color-border);
+}
+
+.save-bar .button {
+  min-width: 8rem;
+}
+
+/* ---- History ---- */
+.history {
+  list-style: none;
+  padding: 0;
+}
+
+.history__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.revision dt,
+.conflict dt {
+  font-weight: 600;
+  margin-top: var(--space-3);
+}
+
+.revision dd,
+.conflict dd {
+  margin: 0;
+}

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+  <h1>Signs</h1>
+  {% if can.edit_signs %}
+    <ul class="cards">
+      <li><a class="card" href="{% url 'machines' %}"><strong>Machine signs</strong><span>Edit what each machine's sign says.</span></a></li>
+    </ul>
+  {% else %}
+    <p>There's nothing here for you yet. To edit machine signs, ask a FlipFix admin for the Signs <strong>edit_signs</strong> capability, then sign out and back in.</p>
+  {% endif %}
+{% endblock %}

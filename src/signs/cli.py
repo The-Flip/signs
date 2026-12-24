@@ -8,10 +8,11 @@ from typing import Annotated
 
 import typer
 
+from signs.content_api import read_sign_content
 from signs.crt61 import Seller, default_output, fill_crt61, load_purchaser
 from signs.flipfix import fetch_machines
 from signs.machine_signs import describe_run, print_machine_signs
-from signs.machines import check_floor, describe_floor, load_sign_content
+from signs.machines import check_floor, describe_floor
 from signs.passes import PassOrder, describe_passes, print_passes
 from signs.problems import (
     FormDataError,
@@ -70,13 +71,14 @@ def render_sign(
 
 @app.command("check-machines")
 def check_machines(
-    data: Annotated[Path, typer.Option(help="CSV of machine sign content.")] = Path(
-        "data/machines.csv"
-    ),
+    data: Annotated[
+        Path | None,
+        typer.Option(help="CSV of machine sign content, instead of the web app's."),
+    ] = None,
 ) -> None:
     """List floor machines that aren't ready for a sign."""
     try:
-        content = load_sign_content(data)
+        content = read_sign_content(data)
         report = check_floor(fetch_machines(), content)
     except MachineDataError as error:
         typer.echo(str(error), err=True)
@@ -100,9 +102,10 @@ def render_machines(
     output: Annotated[Path, typer.Option("--output", "-o", help="PDF to write.")] = Path(
         "machine-signs.pdf"
     ),
-    data: Annotated[Path, typer.Option(help="CSV of machine sign content.")] = Path(
-        "data/machines.csv"
-    ),
+    data: Annotated[
+        Path | None,
+        typer.Option(help="CSV of machine sign content, instead of the web app's."),
+    ] = None,
 ) -> None:
     """Print machine signs into one PDF, listing any that can't be printed."""
     typer.echo("Rendering signs...")

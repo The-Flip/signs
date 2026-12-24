@@ -8,7 +8,7 @@ This file provides guidance to AI programming agents when working with code in t
 
 ## Project Overview
 
-**Signs** manages the signs for The Flip, a small pinball museum. Some signs are straightforward, rendering static text to PDF. Others are more complex, merging data to generate many printable pages. It's a Python app that starts as a CLI and will eventually gain a web interface.
+**Signs** manages the signs for The Flip, a small pinball museum. Some signs are straightforward, rendering static text to PDF. Others are more complex, merging data to generate many printable pages. It's a Python app with a CLI and a Django web interface.
 
 ## Development Persona
 
@@ -106,6 +106,10 @@ mise run typecheck   # Check Python types
 mise run quality     # Lint + typecheck (run before committing)
 mise run precommit   # Run pre-commit hooks
 
+# Web app
+uv run python manage.py migrate    # Create or update the development database
+uv run python manage.py runserver  # Serve it at http://localhost:8000
+
 # Documentation
 mise run agent-docs  # Regenerate CLAUDE.md and AGENTS.md from docs/AGENTS.src.md
 ```
@@ -137,7 +141,8 @@ This project is in this GitHub repo: <https://github.com/The-Flip/signs>
 
 ```text
 signs/
-├── data/          # Machine sign content and form data, until the app has a data store
+├── .railway/     # The Railway project, as Infrastructure as Code
+├── data/          # Form data, and the machine CSV until it's retired
 ├── docs/          # Project docs, including the source for CLAUDE.md and AGENTS.md
 ├── scripts/       # Development scripts
 ├── src/signs/     # Application package
@@ -148,7 +153,10 @@ signs/
 │   ├── fonts.py   # Font setup, and the SVG font check
 │   ├── svg.py     # SVG reading, editing and writing, and the SVG image check
 │   ├── flipfix.py  # Reads machines from the FlipFix API
+│   ├── content_api.py  # Reads sign content from the web app's API
+│   ├── api_keys.py  # Reads API keys from the environment
 │   ├── machines.py  # Sign content, and which machines are ready
+│   ├── sign_text.py  # MainText markup and heading rules, checked without a template
 │   ├── sla_fill.py  # Fills a Scribus template for one machine
 │   ├── machine_signs.py  # Renders machine signs into one PDF
 │   ├── pdf_form.py  # Fills and flattens PDF forms, checking every value
@@ -160,8 +168,16 @@ signs/
 │   ├── tools.py   # The only place that runs external programs
 │   ├── fonts/     # Bundled fonts
 │   ├── forms/     # Blank official forms, at the revision the code expects
-│   └── scribus_scripts/  # Runs inside Scribus, not the signs environment
+│   ├── scribus_scripts/  # Runs inside Scribus, not the signs environment
+│   └── web/       # The Django web app; imports the library, never the reverse
+│       ├── settings.py  # One settings module; SIGNS_ENVIRONMENT picks the environment
+│       ├── routing.py   # path() with declared access, and the capabilities
+│       ├── middleware.py  # Enforces each route's access
+│       ├── accounts/    # Signing in through FlipFix, and the User model
+│       └── machines/    # Machine sign content, its revisions, and the editing pages
+├── manage.py      # Django's management commands for the web app
 └── tests/
+    └── web/       # Web app tests, with pytest-django
 ```
 
 ## Rules to Always Follow
@@ -175,4 +191,4 @@ Always follow these rules:
 - **Dependency compatibility**: "latest stable" is the default, but verify compatibility with existing pins before bumping. Check changelogs for breaking changes when jumping major versions.
 - **Never let a sign fail silently**: Inkscape and Scribus report success on wrong output, so anything that can spoil a printed sign needs a check that stops the render. See [`docs/Architecture.md`](docs/Architecture.md).
 - **Never commit licensed fonts**: this repo is public, so only openly licensed fonts go in `src/signs/fonts/`. See [`docs/Architecture.md`](docs/Architecture.md).
-- **Keep the CLI thin**: sign logic belongs in library modules so the future web interface can reuse it. See [`docs/Architecture.md`](docs/Architecture.md).
+- **Keep the CLI and web views thin**: sign logic belongs in library modules so both interfaces can use it, and library modules never import Django. See [`docs/Architecture.md`](docs/Architecture.md).

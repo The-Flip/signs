@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Machine signs{% endblock %}
+{% block head %}<script src="{% static 'signs/machines.js' %}" defer></script>{% endblock %}
+{% block content %}
+  <h1>Machine signs</h1>
+  {% if machines.flipfix_error %}
+    <p class="notice notice--bad">FlipFix couldn't be reached, so only machines that already have signs are listed. {{ machines.flipfix_error }}</p>
+  {% else %}
+    <p class="muted">{{ machines.ready_on_floor }} of {{ machines.on_floor }} machines on the floor have signs ready to print.</p>
+  {% endif %}
+  <label class="field">
+    <span class="field__label">Find a machine</span>
+    <input type="search" data-filter="machines" placeholder="Name, title, asset id or location" autocomplete="off">
+  </label>
+  <div data-filter-scope="machines">
+    {% for group in machines.groups %}
+      {% if group.rows %}
+        <section class="machine-group" data-filter-group>
+          <h2>{{ group.title }} <span class="muted">({{ group.rows|length }})</span></h2>
+          <ul class="machine-list">
+            {% for row in group.rows %}
+              <li data-filter-text="{{ row.search_text }}">
+                <a class="machine-row" href="{% url 'machine-edit' row.asset_id %}">
+                  <span class="machine-row__name">{{ row.name|default:row.asset_id }}</span>
+                  <span class="machine-row__meta">{{ row.asset_id }}{% if row.location %} · {{ row.location }}{% endif %}</span>
+                  {% if row.not_ready %}
+                    <span class="badge badge--warn">{{ row.not_ready|capfirst }}</span>
+                  {% else %}
+                    <span class="badge badge--good">Ready</span>
+                  {% endif %}
+                </a>
+              </li>
+            {% endfor %}
+          </ul>
+        </section>
+      {% endif %}
+    {% endfor %}
+  </div>
+  <p class="muted" data-filter-empty hidden>No machine matches.</p>
+{% endblock %}

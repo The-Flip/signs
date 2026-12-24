@@ -43,6 +43,10 @@ class RenderError(Exception):
     """Rendering could not be carried out."""
 
 
+class SignTextError(RenderError):
+    """A sign's content can't be printed as written, whatever the template."""
+
+
 class TemplateCheckError(RenderError):
     """Rendering was refused because the template failed its checks."""
 
