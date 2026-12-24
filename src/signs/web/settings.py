@@ -40,14 +40,21 @@ DEVELOPMENT_SECRET_KEY_FILE = REPO_ROOT / "data" / "web-secret-key"
 
 def development_secret_key() -> str:
     """This computer's own key, made once, so you stay signed in across reloads."""
-    try:
-        created = os.open(DEVELOPMENT_SECRET_KEY_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    except FileExistsError:
-        pass
-    else:
-        with os.fdopen(created, "w") as file:
-            file.write(secrets.token_urlsafe(50))
-    return DEVELOPMENT_SECRET_KEY_FILE.read_text().strip()
+    if not DEVELOPMENT_SECRET_KEY_FILE.exists():
+        # Written whole and then linked into place, so no one reads it half made.
+        draft = DEVELOPMENT_SECRET_KEY_FILE.with_name(f".web-secret-key-{os.getpid()}")
+        draft.touch(mode=0o600)
+        draft.write_text(secrets.token_urlsafe(50))
+        try:
+            DEVELOPMENT_SECRET_KEY_FILE.hardlink_to(draft)
+        except FileExistsError:
+            pass  # Another command made it first; use theirs.
+        finally:
+            draft.unlink()
+    key = DEVELOPMENT_SECRET_KEY_FILE.read_text().strip()
+    if not key:
+        raise ImproperlyConfigured(f"{DEVELOPMENT_SECRET_KEY_FILE} is empty; delete it")
+    return key
 
 
 # Production refuses to start without one; development makes its own.

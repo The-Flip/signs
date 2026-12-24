@@ -1,5 +1,7 @@
 """Choosing a machine, and editing, previewing and restoring its sign."""
 
+import re
+
 from django.contrib import messages
 from django.forms.models import model_to_dict
 from django.http import Http404, HttpRequest, HttpResponse
@@ -21,6 +23,9 @@ from signs.web.machines.models import (
     SignRevision,
     changed_fields,
 )
+
+# Short enough that int() always takes it; no sign has a billion versions.
+VERSION_NUMBER = re.compile(r"[0-9]{1,9}")
 
 
 @require_GET
@@ -95,7 +100,7 @@ def unbound_form(
     version = sign.version if sign else 0
     number = request.GET.get("revision")
     if sign is not None and number is not None:
-        if not (number.isascii() and number.isdigit()):
+        if not VERSION_NUMBER.fullmatch(number):
             raise Http404("Versions are numbered")
         restoring = get_object_or_404(sign.revisions, number=int(number))
         initial = {**restoring.field_values(), "version": version}

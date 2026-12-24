@@ -1,6 +1,6 @@
 // The Signs web app on Railway. See docs/Architecture.md, "Deployment".
 // Preview with `railway config plan`; `railway config apply` makes it so.
-import { defineRailway, github, postgres, preserve, project, service } from "railway/iac";
+import { defineRailway, github, postgres, project, service } from "railway/iac";
 
 export default defineRailway(() => {
   const db = postgres("postgres");
@@ -16,13 +16,13 @@ export default defineRailway(() => {
       // Railway makes these once. The CLI needs to read SIGNS_API_TOKEN, so it isn't sealed.
       DJANGO_SECRET_KEY: { generator: "${{secret(64)}}", isSealed: true },
       SIGNS_API_TOKEN: { generator: "${{secret(64)}}" },
-      // Set on Railway, never here: the domain, and what FlipFix issues for Signs.
-      ALLOWED_HOSTS: preserve(),
-      FLIPFIX_API_KEY: preserve(),
-      FLIPFIX_OAUTH_CLIENT_ID: preserve(),
-      FLIPFIX_OAUTH_CLIENT_SECRET: preserve(),
     },
   });
 
-  return project("signs", { resources: [db, web] });
+  return project("signs", {
+    resources: [db, web],
+    // Set on Railway, never here, whether or not they're set yet: the domain, and
+    // FlipFix's address and what it issues for Signs.
+    variables: { ignore: ["web/ALLOWED_HOSTS", "web/FLIPFIX_*"] },
+  });
 });

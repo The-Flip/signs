@@ -207,11 +207,12 @@ Every route is declared with `path()` from `signs/web/routing.py`, which require
 
 Railway builds the `Dockerfile` and runs `migrate` before each deploy. Gunicorn serves the app, and WhiteNoise its static files. The image has no Inkscape, Scribus or fonts, since rendering still happens on the CLI.
 
-`.railway/railway.ts` describes the Railway project, `signs`: the Postgres database, and the `web` service with its build, pre-deploy command, `/healthz` healthcheck and variables. It's Railway's Infrastructure as Code, which replaced `railway.toml`. Railway generates `DJANGO_SECRET_KEY` and `SIGNS_API_TOKEN`, and wires `DATABASE_URL` to the database. The file marks the rest `preserve()`, so their values stay on Railway, never in the repo. To change the project, run `npm install` in `.railway/` once (mise provides Node), edit the file, then run `railway config plan` and `railway config apply` from the repo root.
+`.railway/railway.ts` describes the Railway project, `signs`: the Postgres database, and the `web` service with its build, pre-deploy command, `/healthz` healthcheck and variables. It's Railway's Infrastructure as Code, which replaced `railway.toml`. Railway generates `DJANGO_SECRET_KEY` and `SIGNS_API_TOKEN`, and wires `DATABASE_URL` to the database. It leaves `ALLOWED_HOSTS` and every `FLIPFIX_*` variable alone, so their values stay on Railway, never in the repo. To change the project, run `npm install` in `.railway/` once (mise provides Node), edit the file, then run `railway config plan` and `railway config apply` from the repo root.
 
 To set it up, an admin:
 
-1. Runs `railway config apply` to create the database and service, and points the domain at the service.
-2. Sets `ALLOWED_HOSTS` (the domain), `FLIPFIX_OAUTH_CLIENT_ID`, `FLIPFIX_OAUTH_CLIENT_SECRET` and `FLIPFIX_API_KEY` on the service.
-3. Runs `python manage.py import_machines data/machines.csv` once, in the Railway service's shell, with the CSV copied there.
-4. Registers Signs as an application in FlipFix's admin, as FlipFix's `docs/Auth.md` describes, with `https://<domain>/login/callback/` as its redirect URI. Then creates the capabilities above for it and grants them.
+1. From the repo root, runs `railway login`, then `railway link --project signs` to pick the Railway project, which already exists in The Flip's workspace.
+2. Runs `railway config apply` to create the database and service, and points the domain at the service.
+3. Sets `ALLOWED_HOSTS` (the domain), `FLIPFIX_OAUTH_CLIENT_ID`, `FLIPFIX_OAUTH_CLIENT_SECRET` and `FLIPFIX_API_KEY` on the service, and `FLIPFIX_URL` only to use another FlipFix. The file leaves these to Railway, so `railway config plan` warns that they match nothing until they're set.
+4. Runs `python manage.py import_machines data/machines.csv` once, in the Railway service's shell, with the CSV copied there.
+5. Registers Signs as an application in FlipFix's admin, as FlipFix's `docs/Auth.md` describes, with `https://<domain>/login/callback/` as its redirect URI. Then creates the capabilities above for it and grants them.

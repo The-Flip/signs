@@ -341,7 +341,7 @@ def test_an_earlier_version_can_be_restored_through_the_form(client: Client, edi
     assert SignContent.objects.get().version == 3
 
 
-@pytest.mark.parametrize("number", ["7", "abc", "-1", "²"])
+@pytest.mark.parametrize("number", ["7", "abc", "-1", "²", "1" * 5000])
 def test_restoring_a_version_that_does_not_exist_is_not_found(
     client: Client, editor: User, number: str
 ) -> None:
