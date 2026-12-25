@@ -4,13 +4,15 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from botocore.exceptions import ClientError, EndpointConnectionError
+from django.core.files import File
 from django.core.files.base import ContentFile
 from django.core.files.storage import InMemoryStorage, default_storage
 from django.test import Client
 from pytest_django.fixtures import DjangoCaptureOnCommitCallbacks
 
 from signs.web.accounts.models import User
-from signs.web.assets import storing
+from signs.web.assets import storing, views
 from signs.web.assets.models import Asset, path_problem
 from signs.web.assets.storing import (
     AssetError,
@@ -273,6 +275,47 @@ def test_a_file_downloads_under_its_own_name(client: Client, manager: User) -> N
     assert response.getvalue() == b"logo"
     assert response["Content-Disposition"] == 'attachment; filename="logo.png"'
     assert client.get("/assets/files/machine-signs/missing.png").status_code == 404
+
+
+class UnreachableStorage(InMemoryStorage):
+    """A bucket that's down: every request fails as botocore fails it."""
+
+    def _open(self, name: str, mode: str = "rb") -> File[bytes]:
+        raise EndpointConnectionError(endpoint_url="https://storage.example.org")
+
+    def delete(self, name: str) -> None:
+        raise ClientError({"Error": {"Code": "503", "Message": "Slow Down"}}, "DeleteObject")
+
+
+@pytest.fixture
+def unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
+    down = UnreachableStorage()
+    monkeypatch.setattr(storing, "default_storage", down)
+    monkeypatch.setattr(views, "default_storage", down)
+
+
+def test_a_download_when_storage_is_down_says_so(
+    client: Client, manager: User, unreachable: None, caplog: pytest.LogCaptureFixture
+) -> None:
+    Asset.objects.create(path="logo.png", file="assets/logo.png", size=4, sha256="")
+    response = client.get("/assets/files/logo.png")
+    assert response.status_code == 503
+    assert "Couldn't read logo.png" in caplog.text
+
+
+def test_copying_out_when_storage_is_down_is_reported(tmp_path: Path, unreachable: None) -> None:
+    Asset.objects.create(path="kit/sign.sla", file="assets/sign.sla", size=4, sha256="")
+    with pytest.raises(AssetError, match="Couldn't read kit/sign.sla"):
+        copy_with_folder("kit/sign.sla", tmp_path)
+
+
+def test_a_delete_when_storage_is_down_still_deletes_the_record(
+    unreachable: None, django_capture_on_commit_callbacks: DjangoCaptureOnCommitCallbacks
+) -> None:
+    Asset.objects.create(path="logo.png", file="assets/logo.png", size=4, sha256="")
+    with django_capture_on_commit_callbacks(execute=True):
+        delete_asset("logo.png")
+    assert not Asset.objects.exists()
 
 
 def test_a_file_whose_bytes_are_gone_is_not_found(client: Client, manager: User) -> None:
