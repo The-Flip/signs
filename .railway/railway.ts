@@ -2,18 +2,22 @@
 // Preview with `railway config plan`; `railway config apply` makes it so.
 import { bucket, defineRailway, github, postgres, project, ref, service } from "railway/iac";
 
+// The museum is in Chicago. Railway's nearest region is Virginia, so everything
+// lives there, together: the app reads the database and the bucket on every page.
+const REGION = "us-east4-eqdc4a";
+const BUCKET_REGION = "iad";
+
 export default defineRailway(() => {
-  const db = postgres("postgres");
-  // Uploaded files, such as templates and their images. Near the web service, which
-  // reads a template's folder for every PDF preview.
-  const files = bucket("files", { region: "sjc" });
+  const db = postgres("postgres", { region: REGION });
+  // Uploaded files, such as templates and their images.
+  const files = bucket("files", { region: BUCKET_REGION });
 
   const web = service("web", {
     source: github("The-Flip/signs", { branch: "main" }),
     build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
     preDeploy: "python manage.py migrate --noinput",
     healthcheck: "/healthz",
-    deploy: { restartPolicyType: "ON_FAILURE" },
+    deploy: { restartPolicyType: "ON_FAILURE", region: REGION },
     env: {
       DATABASE_URL: db.env.DATABASE_URL,
       // Railway makes these once. The CLI needs to read SIGNS_API_TOKEN, so it isn't sealed.
