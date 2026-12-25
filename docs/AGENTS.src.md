@@ -122,7 +122,7 @@ This installs Python and uv, syncs packages into `.venv`, and sets up pre-commit
 # Testing
 mise run test                    # Run test suite, without integration tests
 mise run test tests/test_cli.py  # Run one file, class, or function
-mise run test-all                # Run everything; needs Inkscape, Scribus and xvfb
+mise run test-all                # Run everything; needs Inkscape, Scribus, xvfb and poppler-utils
 
 # Code Quality
 mise run lint        # Format and lint code (auto-fixes issues)

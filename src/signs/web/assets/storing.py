@@ -6,11 +6,14 @@ import shutil
 import uuid
 from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
+from time import monotonic
 
+from botocore.exceptions import BotoCoreError, ClientError
 from django.core.files import File
 from django.core.files.storage import default_storage
 from django.db import connection, transaction
 from django.utils import timezone
+from s3transfer.exceptions import RetriesExceededError
 
 from signs.web.accounts.models import User
 from signs.web.assets.models import Asset, folder_of, path_problem
@@ -26,6 +29,18 @@ MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 # A stored name keeps a short extension, so storage and downloads know the type,
 # and drops a long one, so the name always fits its column.
 MAX_STORED_SUFFIX = 10
+
+
+# What storage raises when it can't do as asked: OSError on disk, which is also
+# what the bucket raises for a missing file, botocore's own for anything else the
+# bucket refuses or can't be reached for, and s3transfer's when a download keeps
+# failing partway.
+STORAGE_ERRORS = (OSError, BotoCoreError, ClientError, RetriesExceededError)
+
+# How long copying a template's folder out of storage may take before rendering
+# starts. With the render's own limit and one slow last file, it fits inside
+# Gunicorn's timeout in the Dockerfile, so a slow bucket gets an error page.
+COPY_BUDGET_SECONDS = 30
 
 
 class AssetError(Exception):
@@ -142,7 +157,7 @@ def discard(name: str) -> None:
     """Delete bytes nothing uses. A failure only leaves them unused, so it's logged."""
     try:
         default_storage.delete(name)
-    except OSError:
+    except STORAGE_ERRORS:
         logger.exception("Could not delete unused bytes %s", name)
 
 
@@ -158,9 +173,11 @@ def copy_with_folder(path: str, dest: Path) -> Path:
     A template links its images by paths relative to itself, so they must sit
     around it as they did when it was uploaded. A file at the top has the whole
     store as its folder, so keep templates in folders of their own. Returns where
-    the file itself went.
+    the file itself went. Raises AssetError once copying has taken longer than
+    COPY_BUDGET_SECONDS.
     """
     folder = folder_of(path)
+    deadline = monotonic() + COPY_BUDGET_SECONDS
     for asset in under(folder) if folder else Asset.objects.all():
         relative = PurePosixPath(asset.path).relative_to(folder) if folder else asset.path
         target = (dest / relative).resolve()
@@ -170,6 +187,11 @@ def copy_with_folder(path: str, dest: Path) -> Path:
             target.parent.mkdir(parents=True, exist_ok=True)
             with default_storage.open(asset.stored_name, "rb") as source, target.open("wb") as copy:
                 shutil.copyfileobj(source, copy)
-        except OSError as error:
+        except STORAGE_ERRORS as error:
             raise AssetError(f"Couldn't read {asset.path} from storage: {error}") from error
+        # After each file, the last included, so rendering starts only within budget.
+        if monotonic() > deadline:
+            raise AssetError(
+                f"Copying {path}'s folder from storage took over {COPY_BUDGET_SECONDS} seconds"
+            )
     return dest / PurePosixPath(path).name

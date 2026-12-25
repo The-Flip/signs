@@ -1,5 +1,6 @@
 """The file list, and uploading, downloading and deleting files."""
 
+import logging
 from itertools import groupby
 
 from django.contrib import messages
@@ -12,7 +13,9 @@ from django.views.decorators.http import require_GET, require_POST
 from signs.web.accounts.session import signed_in_user
 from signs.web.assets.forms import UploadForm
 from signs.web.assets.models import Asset
-from signs.web.assets.storing import AssetError, delete_asset, save_assets
+from signs.web.assets.storing import STORAGE_ERRORS, AssetError, delete_asset, save_assets
+
+logger = logging.getLogger(__name__)
 
 
 @require_GET
@@ -37,6 +40,10 @@ def upload(request: HttpRequest) -> HttpResponse:
     except AssetError as error:
         form.add_error("file", str(error))
         return file_list(request, form, status=400)
+    except STORAGE_ERRORS:
+        logger.exception("Couldn't save uploads to storage")
+        form.add_error("file", "Storage isn't answering, so nothing was uploaded. Try again soon.")
+        return file_list(request, form, status=503)
     messages.success(request, f"Uploaded {', '.join(path for path, _ in uploads)}.")
     return redirect("assets")
 
@@ -46,10 +53,22 @@ def download(request: HttpRequest, path: str) -> HttpResponseBase:
     asset = get_object_or_404(Asset, path=path)
     try:
         content = default_storage.open(asset.stored_name, "rb")
-    except OSError as error:
+    except FileNotFoundError as error:
         # The record stays, so the file can be uploaded again or deleted.
         raise Http404(f"{path} is missing from storage") from error
-    return FileResponse(content, as_attachment=True, filename=asset.name)
+    except STORAGE_ERRORS:
+        return storage_unavailable(path)
+    try:
+        # The bucket fetches the bytes only now, as the response sizes them.
+        return FileResponse(content, as_attachment=True, filename=asset.name)
+    except STORAGE_ERRORS:
+        content.close()
+        return storage_unavailable(path)
+
+
+def storage_unavailable(path: str) -> HttpResponse:
+    logger.exception("Couldn't read %s from storage", path)
+    return HttpResponse("Storage isn't answering. Try again soon.", status=503)
 
 
 @require_POST

@@ -36,7 +36,7 @@ Things that aren't obvious:
 Rendering sees fonts from three places, through a temporary fontconfig file:
 
 - **Bundled:** open fonts in `src/signs/fonts/`, one folder per family with its license. Keep every weight: a sign can use any of them, and the checks work at family level.
-- **Licensed:** fonts we can use but not redistribute, such as Arial. The repo is public, so these live outside it, in `~/.local/share/signs/fonts` or wherever `SIGNS_LICENSED_FONT_DIR` points. A server deployment needs them supplied the same way.
+- **Licensed:** fonts we can use but not redistribute, such as Arial. The repo is public, so these live outside it, in `~/.local/share/signs/fonts` or wherever `SIGNS_LICENSED_FONT_DIR` points. The web app's image doesn't have them: see [Deployment](#deployment).
 - **System:** whatever the machine has installed.
 
 Known limits:
@@ -208,7 +208,7 @@ Every route is declared with `path()` from `signs/web/routing.py`, which require
 
 `signs.web.assets` keeps files the public repo can't hold, such as templates and their images. Its Files page, at `/assets/`, lists them by folder, and uploads, downloads and deletes them, for people with `manage_assets`.
 
-- **The database keeps the record; storage keeps the bytes.** An `Asset` has the path pages and settings name it by, its size, SHA-256, and who uploaded it when. Its bytes go to Django's default storage under a random name of their own, never shared with another file, so replacing or deleting one file can't take bytes another still uses. Images can be megabytes, which would bloat database backups and copies. Development keeps the bytes in `data/media/`, which git ignores, and tests in memory. Production keeps them on the container's disk for now, so they don't survive a deploy until the bucket arrives.
+- **The database keeps the record; storage keeps the bytes.** An `Asset` has the path pages and settings name it by, its size, SHA-256, and who uploaded it when. Its bytes go to Django's default storage under a random name of their own, never shared with another file, so replacing or deleting one file can't take bytes another still uses. Images can be megabytes, which would bloat database backups and copies. Development keeps the bytes in `data/media/`, which git ignores, and tests in memory. Production keeps them in a Railway bucket, through django-storages' S3 storage.
 - **Nothing serves files without a check.** There's no `MEDIA_URL`: downloads go through a view that requires `manage_assets`, and rendering reads storage directly.
 - **Paths can't lead anywhere else.** Each folder and file name starts with a letter or digit, so no `..` or hidden file gets in, and a file and a folder can't share a name. The model validates paths too, and copying out refuses anything that would land outside its folder.
 - **Uploads are all or nothing.** If one of several files can't be kept, none are.
@@ -216,14 +216,17 @@ Every route is declared with `path()` from `signs/web/routing.py`, which require
 
 ### Deployment
 
-Railway builds the `Dockerfile` and runs `migrate` before each deploy. Gunicorn serves the app, and WhiteNoise its static files. The image has no Inkscape, Scribus or fonts yet, so production has no PDF preview, and printing happens on the CLI.
+Railway builds the `Dockerfile` and runs `migrate` before each deploy. Gunicorn serves the app, and WhiteNoise its static files. The image is Debian trixie, whose Scribus is 1.6, with Scribus, a virtual display and DejaVu, so it renders the PDF preview. Fonts come from the bundled ones and DejaVu, so a template that needs a licensed font fails its font check there, and prints from the CLI instead. Inkscape isn't installed until passes have a page.
 
-`.railway/railway.ts` describes the Railway project, `signs`: the Postgres database, and the `web` service with its build, pre-deploy command, `/healthz` healthcheck and variables. It's Railway's Infrastructure as Code, which replaced `railway.toml`. Railway generates `DJANGO_SECRET_KEY` and `SIGNS_API_TOKEN`, and wires `DATABASE_URL` to the database. It leaves `ALLOWED_HOSTS` and every `FLIPFIX_*` variable alone, so their values stay on Railway, never in the repo. To change the project, run `npm install` in `.railway/` once (mise provides Node), edit the file, then run `railway config plan` and `railway config apply` from the repo root.
+Two Gunicorn workers mean at most two Scribus renders at once, which bounds memory. Their timeout outlasts a render's own plus the 30 seconds a preview may spend copying its template's folder out of the bucket, whose client also gives up quickly, so a stuck Scribus or a slow bucket reports as a failure rather than a killed worker. A file missing from the bucket is a 404. A bucket that can't be reached is logged, a preview says it failed, and a download or upload answers 503, keeping nothing. CI's `integration` job runs the integration tests on the same Debian.
+
+`.railway/railway.ts` describes the Railway project, `signs`: the Postgres database, the `files` bucket, and the `web` service with its build, pre-deploy command, `/healthz` healthcheck and variables. All three are in Virginia, Railway's nearest region to the museum in Chicago, and together, since every page reads the database. It's Railway's Infrastructure as Code, which replaced `railway.toml`. Railway generates `DJANGO_SECRET_KEY` and `SIGNS_API_TOKEN`, and wires `DATABASE_URL` to the database and `BUCKET`, `BUCKET_ENDPOINT`, `BUCKET_REGION`, `BUCKET_ACCESS_KEY_ID` and `BUCKET_SECRET_ACCESS_KEY` to the bucket's credentials. Production refuses to start without them. It leaves `ALLOWED_HOSTS` and every `FLIPFIX_*` variable alone, so their values stay on Railway, never in the repo. To change the project, run `npm install` in `.railway/` once (mise provides Node), edit the file, then run `railway config plan` and `railway config apply` from the repo root.
 
 To set it up, an admin:
 
 1. From the repo root, runs `railway login`, then `railway link --project signs` to pick the Railway project, which already exists in The Flip's workspace.
-2. Runs `railway config apply` to create the database and service, and points the domain at the service.
+2. Runs `railway config apply` to create the database, bucket and service, and points the domain at the service.
 3. Sets `ALLOWED_HOSTS` (the domain), `FLIPFIX_OAUTH_CLIENT_ID`, `FLIPFIX_OAUTH_CLIENT_SECRET` and `FLIPFIX_API_KEY` on the service, and `FLIPFIX_URL` only to use another FlipFix. The file leaves these to Railway, so `railway config plan` warns that they match nothing until they're set.
 4. Runs `python manage.py import_machines data/machines.csv` once, in the Railway service's shell, with the CSV copied there.
 5. Registers Signs as an application in FlipFix's admin, as FlipFix's `docs/Auth.md` describes, with `https://<domain>/login/callback/` as its redirect URI. Then creates the capabilities above for it and grants them.
+6. Signs in with `manage_assets`, uploads the machine sign template and its images into one folder on the Files page, and sets `SIGNS_MACHINE_TEMPLATE_ASSET` on the service to the template's path there.
