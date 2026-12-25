@@ -1,6 +1,7 @@
 """Keeping, replacing, deleting and copying out asset files."""
 
 import hashlib
+import logging
 import shutil
 import uuid
 from collections.abc import Iterable
@@ -8,10 +9,17 @@ from pathlib import Path, PurePosixPath
 
 from django.core.files import File
 from django.core.files.storage import default_storage
-from django.db import transaction
+from django.db import connection, transaction
+from django.utils import timezone
 
 from signs.web.accounts.models import User
 from signs.web.assets.models import Asset, folder_of, path_problem
+
+logger = logging.getLogger(__name__)
+
+# Held while a new path is checked and added, so two uploads can't each find
+# no clash and both add, say, `a` and `a/b`. Any fixed number serves.
+NEW_PATH_LOCK = 7_465_839
 
 MAX_UPLOAD_MB = 50
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
@@ -72,6 +80,7 @@ def save_asset(path: str, file: File[bytes], *, uploaded_by: User | None) -> Ass
     check_upload(path, file.size or 0)
     previous = Asset.objects.select_for_update().filter(path=path).first()
     if previous is None:
+        lock_new_paths()
         check_no_clash(path)
     sha256 = checksum(file)
     name = default_storage.save(stored_name(path), file)
@@ -82,6 +91,7 @@ def save_asset(path: str, file: File[bytes], *, uploaded_by: User | None) -> Ass
             "size": file.size or 0,
             "sha256": sha256,
             "uploaded_by": uploaded_by,
+            "uploaded_at": timezone.now(),
         },
     )
     if previous is not None:
@@ -89,12 +99,30 @@ def save_asset(path: str, file: File[bytes], *, uploaded_by: User | None) -> Ass
     return asset
 
 
+def lock_new_paths() -> None:
+    """Wait for any other upload adding a path, until this transaction ends.
+
+    SQLite, in development, already lets only one transaction write at a time.
+    """
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(%s)", [NEW_PATH_LOCK])
+
+
 def save_assets(
     uploads: Iterable[tuple[str, File[bytes]]], *, uploaded_by: User | None
 ) -> list[Asset]:
-    """Keep several files, or none of them if any can't be kept."""
-    with transaction.atomic():
-        return [save_asset(path, file, uploaded_by=uploaded_by) for path, file in uploads]
+    """Keep several files, or none of them, and none of their bytes, if any can't be kept."""
+    saved: list[Asset] = []
+    try:
+        with transaction.atomic():
+            for path, file in uploads:
+                saved.append(save_asset(path, file, uploaded_by=uploaded_by))
+    except Exception:
+        for asset in saved:
+            discard(asset.stored_name)
+        raise
+    return saved
 
 
 @transaction.atomic
@@ -107,7 +135,15 @@ def delete_asset(path: str) -> None:
 
 def discard_on_commit(name: str) -> None:
     """Delete these bytes once nothing can roll back to needing them."""
-    transaction.on_commit(lambda: default_storage.delete(name))
+    transaction.on_commit(lambda: discard(name))
+
+
+def discard(name: str) -> None:
+    """Delete bytes nothing uses. A failure only leaves them unused, so it's logged."""
+    try:
+        default_storage.delete(name)
+    except OSError:
+        logger.exception("Could not delete unused bytes %s", name)
 
 
 def under(path: str) -> list[Asset]:
@@ -130,8 +166,8 @@ def copy_with_folder(path: str, dest: Path) -> Path:
         target = (dest / relative).resolve()
         if not target.is_relative_to(dest.resolve()):
             raise AssetError(f"{asset.path} would be copied outside its folder")
-        target.parent.mkdir(parents=True, exist_ok=True)
         try:
+            target.parent.mkdir(parents=True, exist_ok=True)
             with default_storage.open(asset.stored_name, "rb") as source, target.open("wb") as copy:
                 shutil.copyfileobj(source, copy)
         except OSError as error:

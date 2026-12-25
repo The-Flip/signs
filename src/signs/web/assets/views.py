@@ -3,6 +3,7 @@
 from itertools import groupby
 
 from django.contrib import messages
+from django.core.files.storage import default_storage
 from django.http import FileResponse, Http404, HttpRequest, HttpResponse
 from django.http.response import HttpResponseBase
 from django.shortcuts import get_object_or_404, redirect, render
@@ -43,7 +44,12 @@ def upload(request: HttpRequest) -> HttpResponse:
 @require_GET
 def download(request: HttpRequest, path: str) -> HttpResponseBase:
     asset = get_object_or_404(Asset, path=path)
-    return FileResponse(asset.file.open("rb"), as_attachment=True, filename=asset.name)
+    try:
+        content = default_storage.open(asset.stored_name, "rb")
+    except OSError as error:
+        # The record stays, so the file can be uploaded again or deleted.
+        raise Http404(f"{path} is missing from storage") from error
+    return FileResponse(content, as_attachment=True, filename=asset.name)
 
 
 @require_POST

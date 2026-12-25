@@ -1,10 +1,11 @@
 import hashlib
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from django.core.files.base import ContentFile
-from django.core.files.storage import default_storage
+from django.core.files.storage import InMemoryStorage, default_storage
 from django.test import Client
 from pytest_django.fixtures import DjangoCaptureOnCommitCallbacks
 
@@ -138,6 +139,49 @@ def test_an_upload_too_big_or_badly_named_is_refused(monkeypatch: pytest.MonkeyP
     assert not Asset.objects.exists()
 
 
+def test_replacing_a_file_records_the_new_upload(sign_in: SignIn) -> None:
+    first = stored("logo.png", b"old")
+    Asset.objects.filter(pk=first.pk).update(uploaded_at=first.uploaded_at - timedelta(days=3))
+    uploader = sign_in(Capability.MANAGE_ASSETS)
+    replaced = save_asset("logo.png", ContentFile(b"new", name="logo.png"), uploaded_by=uploader)
+    assert replaced.uploaded_by == uploader
+    assert replaced.uploaded_at > first.uploaded_at
+
+
+def test_a_refused_batch_leaves_no_bytes_behind() -> None:
+    stored("b/c.png")
+    kept = set(default_storage.listdir("assets")[1])
+    uploads = [("one.png", ContentFile(b"1", name="one.png")), ("b", ContentFile(b"2", name="b"))]
+    with pytest.raises(AssetError):
+        save_assets(uploads, uploaded_by=None)
+    assert set(default_storage.listdir("assets")[1]) == kept
+
+
+def test_bytes_that_will_not_delete_do_not_undo_a_delete(
+    monkeypatch: pytest.MonkeyPatch,
+    django_capture_on_commit_callbacks: DjangoCaptureOnCommitCallbacks,
+) -> None:
+    stored("logo.png")
+
+    class Refusing(InMemoryStorage):
+        def delete(self, name: str) -> None:
+            raise OSError("storage is down")
+
+    monkeypatch.setattr(storing, "default_storage", Refusing())
+    with django_capture_on_commit_callbacks(execute=True):
+        delete_asset("logo.png")
+    assert not Asset.objects.exists()
+
+
+def test_a_file_and_folder_that_slipped_in_together_are_reported(tmp_path: Path) -> None:
+    # Only a race between two uploads gets here; save_asset refuses it otherwise.
+    stored("kit/sign.sla")
+    stored("kit/a")
+    Asset.objects.create(path="kit/a/b.png", file=stored("x.png").stored_name, size=4, sha256="")
+    with pytest.raises(AssetError):
+        copy_with_folder("kit/sign.sla", tmp_path)
+
+
 def test_a_template_is_copied_out_with_everything_beside_and_below_it(tmp_path: Path) -> None:
     stored("machine-signs/sign.sla", b"<sla/>")
     stored("machine-signs/images/logo.png")
@@ -210,6 +254,12 @@ def test_an_upload_that_clashes_with_a_file_is_refused_and_keeps_nothing(
     assert [asset.path for asset in Asset.objects.all()] == ["a"]
 
 
+def test_an_upload_with_no_file_is_refused(client: Client, manager: User) -> None:
+    response = client.post("/assets/upload/", {"folder": "machine-signs"})
+    assert response.status_code == 400
+    assert "required" in response.content.decode()
+
+
 def test_uploading_a_file_again_through_the_page_replaces_it(client: Client, manager: User) -> None:
     stored("logo.png", b"old")
     client.post("/assets/upload/", {"folder": "", "file": [ContentFile(b"new", name="logo.png")]})
@@ -223,6 +273,12 @@ def test_a_file_downloads_under_its_own_name(client: Client, manager: User) -> N
     assert response.getvalue() == b"logo"
     assert response["Content-Disposition"] == 'attachment; filename="logo.png"'
     assert client.get("/assets/files/machine-signs/missing.png").status_code == 404
+
+
+def test_a_file_whose_bytes_are_gone_is_not_found(client: Client, manager: User) -> None:
+    default_storage.delete(stored("logo.png").stored_name)
+    assert client.get("/assets/files/logo.png").status_code == 404
+    assert Asset.objects.exists()
 
 
 def test_a_file_can_be_deleted(client: Client, manager: User) -> None:

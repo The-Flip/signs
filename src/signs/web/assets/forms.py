@@ -18,6 +18,9 @@ class MultipleFileField(forms.FileField):
 
     def clean(self, data: Any, initial: Any = None) -> list[UploadedFile[bytes]]:
         files = data if isinstance(data, list | tuple) else [data]
+        if not files and self.required:
+            # The base clean, which checks required, only runs for each file.
+            raise forms.ValidationError(self.error_messages["required"], code="required")
         return [super().clean(file, initial) for file in files]
 
 
