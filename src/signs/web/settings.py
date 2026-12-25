@@ -137,9 +137,9 @@ FLIPFIX_OAUTH_CLIENT_SECRET = env("FLIPFIX_OAUTH_CLIENT_SECRET")
 SIGNS_API_TOKEN = env("SIGNS_API_TOKEN")
 
 # Uploaded files, such as templates, which only views that check access serve, so
-# they have no MEDIA_URL. Production will keep them in a bucket.
+# they have no MEDIA_URL. Development keeps them on disk; production in a bucket.
 MEDIA_ROOT = REPO_ROOT / "data" / "media"
-STORAGES = {
+STORAGES: dict[str, dict[str, object]] = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
 }
@@ -170,6 +170,21 @@ if PRODUCTION:
     CSRF_COOKIE_SECURE = True
     SECURE_HSTS_SECONDS = int(timedelta(days=365).total_seconds())
     STORAGES["staticfiles"] = {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"}
+    # Railway's bucket, by the names .railway/railway.ts gives its credentials.
+    STORAGES["default"] = {
+        "BACKEND": "storages.backends.s3.S3Storage",
+        "OPTIONS": {
+            "bucket_name": env("BUCKET"),
+            "endpoint_url": env("BUCKET_ENDPOINT"),
+            "region_name": env("BUCKET_REGION"),
+            "access_key": env("BUCKET_ACCESS_KEY_ID"),
+            "secret_key": env("BUCKET_SECRET_ACCESS_KEY"),
+            # Railway's buckets are addressed by host, as bucket.endpoint.
+            "addressing_style": "virtual",
+            # Each upload has a name of its own; never replace one quietly.
+            "file_overwrite": False,
+        },
+    }
 
 LOGGING = {
     "version": 1,

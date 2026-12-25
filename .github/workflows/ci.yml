@@ -1,5 +1,4 @@
-# Checks every pull request and every push to main. The integration tests, which need
-# Inkscape, Scribus and fonts, still run only locally, with `mise run test-all`.
+# Checks every pull request and every push to main.
 name: CI
 
 on:
@@ -41,3 +40,25 @@ jobs:
 
       - name: Run tests
         run: uv run pytest
+
+  # The tests that drive the real Inkscape and Scribus, on the Debian the web app's
+  # image uses, since Ubuntu's Scribus isn't 1.6.
+  integration:
+    runs-on: ubuntu-latest
+    container: ghcr.io/astral-sh/uv:python3.14-trixie-slim
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Inkscape, Scribus and fonts
+        run: |
+          apt-get update
+          apt-get install --yes --no-install-recommends \
+            inkscape scribus xvfb xauth fontconfig fonts-dejavu-core poppler-utils
+
+      - name: Install packages
+        run: uv sync --locked
+
+      - name: Run integration tests
+        run: uv run pytest -m integration
