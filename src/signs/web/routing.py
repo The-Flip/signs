@@ -25,6 +25,7 @@ class Capability(StrEnum):
     EDIT_SIGNS = "edit_signs"
     PRINT_PASSES = "print_passes"
     FILL_CRT61 = "fill_crt61"
+    MANAGE_ASSETS = "manage_assets"
 
 
 def known_capabilities(slugs: Iterable[object]) -> frozenset[Capability]:

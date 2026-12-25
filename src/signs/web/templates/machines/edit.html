@@ -53,15 +53,15 @@
     <fieldset>
       <legend>The machine</legend>
       <div class="field-grid">
-        {% include "machines/_field.html" with field=form.title %}
-        {% include "machines/_field.html" with field=form.manufacturer %}
-        {% include "machines/_field.html" with field=form.address %}
-        {% include "machines/_field.html" with field=form.month %}
-        {% include "machines/_field.html" with field=form.year %}
-        {% include "machines/_field.html" with field=form.produced %}
-        {% include "machines/_field.html" with field=form.ownership %}
-        {% include "machines/_field.html" with field=form.ipdb_id %}
-        {% include "machines/_field.html" with field=form.illustration %}
+        {% include "_field.html" with field=form.title %}
+        {% include "_field.html" with field=form.manufacturer %}
+        {% include "_field.html" with field=form.address %}
+        {% include "_field.html" with field=form.month %}
+        {% include "_field.html" with field=form.year %}
+        {% include "_field.html" with field=form.produced %}
+        {% include "_field.html" with field=form.ownership %}
+        {% include "_field.html" with field=form.ipdb_id %}
+        {% include "_field.html" with field=form.illustration %}
       </div>
     </fieldset>
 
@@ -69,12 +69,12 @@
       <legend>Credits</legend>
       <p class="field__help">Each line on the sign is a heading and its info, such as "Design by" and a name. A blank info leaves the line off.</p>
       <div class="field-grid field-grid--pairs">
-        {% include "machines/_field.html" with field=form.heading1 %}
-        {% include "machines/_field.html" with field=form.info1 %}
-        {% include "machines/_field.html" with field=form.heading2 %}
-        {% include "machines/_field.html" with field=form.info2 %}
-        {% include "machines/_field.html" with field=form.heading3 %}
-        {% include "machines/_field.html" with field=form.info3 %}
+        {% include "_field.html" with field=form.heading1 %}
+        {% include "_field.html" with field=form.info1 %}
+        {% include "_field.html" with field=form.heading2 %}
+        {% include "_field.html" with field=form.info2 %}
+        {% include "_field.html" with field=form.heading3 %}
+        {% include "_field.html" with field=form.info3 %}
       </div>
     </fieldset>
 
@@ -82,7 +82,7 @@
       <legend>What the sign says</legend>
       <div class="main-text">
         <div class="main-text__editor">
-          {% include "machines/_field.html" with field=form.main_text %}
+          {% include "_field.html" with field=form.main_text %}
           <p class="field__help">Leave a blank line between paragraphs. <code>*italic*</code>, <code>**bold**</code>, <code>***both***</code>. Type <code>\*</code> for a plain asterisk.</p>
         </div>
         <section class="main-text__preview">
@@ -95,8 +95,8 @@
 
     <fieldset>
       <legend>For editors</legend>
-      {% include "machines/_field.html" with field=form.sources_notes %}
-      {% include "machines/_field.html" with field=form.note %}
+      {% include "_field.html" with field=form.sources_notes %}
+      {% include "_field.html" with field=form.note %}
     </fieldset>
 
     <div class="save-bar">

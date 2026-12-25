@@ -14,6 +14,7 @@ urlpatterns = [
     path("login/dev/", accounts.dev_login, access=ALWAYS_PUBLIC, name="dev-login"),
     path("logout/", accounts.logout, access=ALWAYS_PUBLIC, name="logout"),
     django_path("machines/", include("signs.web.machines.urls")),
+    django_path("assets/", include("signs.web.assets.urls")),
     path(
         "api/v1/sign-content/", machines_api.sign_content, access=SERVICE, name="api-sign-content"
     ),

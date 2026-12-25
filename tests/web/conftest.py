@@ -18,7 +18,12 @@ def web_settings(settings: Settings) -> Settings:
     settings.FLIPFIX_OAUTH_CLIENT_SECRET = secrets.token_hex(16)
     settings.SIGNS_API_TOKEN = secrets.token_hex(16)
     settings.SIGNS_DEV_LOGIN = False
-    settings.SIGNS_MACHINE_TEMPLATE = ""
+    settings.SIGNS_MACHINE_TEMPLATE_ASSET = ""
+    # Uploaded files stay in memory, never in your development files.
+    settings.STORAGES = {
+        **settings.STORAGES,
+        "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
+    }
     return settings
 
 
