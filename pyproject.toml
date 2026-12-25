@@ -80,10 +80,11 @@ ignore_missing_imports = true
 testpaths = ["tests"]
 addopts = "--strict-markers -m 'not integration'"
 DJANGO_SETTINGS_MODULE = "signs.web.settings"
-markers = ["integration: needs Inkscape, Scribus and xvfb (run with `mise run test-all`)"]
+markers = ["integration: needs Inkscape, Scribus, xvfb and poppler-utils (`mise run test-all`; CI runs them too)"]
 
 [dependency-groups]
 dev = [
+    "botocore-stubs>=1.43.126",
     "django-stubs>=6.1.3",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",

@@ -21,7 +21,7 @@ Integration tests are marked `integration` and drive the real Inkscape and Scrib
 - Test web views through pytest-django's `client`. `tests/web/conftest.py` gives every web test FlipFix settings at an address nothing answers, and a `sign_in` fixture that signs the client in with the capabilities you name.
 - Fake FlipFix's machine list in web tests by replacing `listing.fetch_machines`, as `tests/web/test_web_machines.py` does, and clear Django's cache around it.
 - Web tests keep uploaded files in Django's `InMemoryStorage`, which `tests/web/conftest.py` sets. Upload what a test needs with `save_asset()`, and sign in with `Capability.MANAGE_ASSETS` to reach the Files page.
-- Test production settings by running the settings file as a module of its own, with the environment monkeypatched, as `tests/web/test_web_settings.py` does. Django keeps the settings it started with.
+- Test production settings by running the settings file as a module of its own, with the environment monkeypatched, as `tests/web/test_web_settings.py` does., so a test can't change the settings Django is running with.
 - Fake Scribus in web view tests by replacing `views.preview_sign`, as the `rendered` fixture in `tests/web/test_web_machines.py` does, so they run in milliseconds. One integration test there renders a preview for real.
 - Fake FlipFix's sign-in by replacing `views.flipfix_client` with an object that answers `authorize_access_token` and `userinfo`, as `tests/web/test_web_accounts.py` does.
 - A new route needs no access test of its own unless it does something unusual: `test_every_route_declares_who_may_reach_it` covers the declaration, and the access tests cover each kind.

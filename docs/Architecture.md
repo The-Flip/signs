@@ -36,7 +36,7 @@ Things that aren't obvious:
 Rendering sees fonts from three places, through a temporary fontconfig file:
 
 - **Bundled:** open fonts in `src/signs/fonts/`, one folder per family with its license. Keep every weight: a sign can use any of them, and the checks work at family level.
-- **Licensed:** fonts we can use but not redistribute, such as Arial. The repo is public, so these live outside it, in `~/.local/share/signs/fonts` or wherever `SIGNS_LICENSED_FONT_DIR` points. A server deployment needs them supplied the same way.
+- **Licensed:** fonts we can use but not redistribute, such as Arial. The repo is public, so these live outside it, in `~/.local/share/signs/fonts` or wherever `SIGNS_LICENSED_FONT_DIR` points. The web app's image doesn't have them: see [Deployment](#deployment).
 - **System:** whatever the machine has installed.
 
 Known limits:
@@ -218,9 +218,9 @@ Every route is declared with `path()` from `signs/web/routing.py`, which require
 
 Railway builds the `Dockerfile` and runs `migrate` before each deploy. Gunicorn serves the app, and WhiteNoise its static files. The image is Debian trixie, whose Scribus is 1.6, with Scribus, a virtual display and DejaVu, so it renders the PDF preview. Fonts come from the bundled ones and DejaVu, so a template that needs a licensed font fails its font check there, and prints from the CLI instead. Inkscape isn't installed until passes have a page.
 
-Two Gunicorn workers mean at most two Scribus renders at once, which bounds memory, and their timeout outlasts a render's own, so a stuck Scribus reports as a render failure rather than a killed worker. CI's `integration` job runs the integration tests on the same Debian.
+Two Gunicorn workers mean at most two Scribus renders at once, which bounds memory. Their timeout outlasts a render's own, and the bucket's client gives up well inside it, so a stuck Scribus or an unreachable bucket reports as a failure rather than a killed worker. A file missing from the bucket is a 404; a bucket that can't be reached is logged, and a download answers 503. CI's `integration` job runs the integration tests on the same Debian.
 
-`.railway/railway.ts` describes the Railway project, `signs`: the Postgres database, the `files` bucket, and the `web` service with its build, pre-deploy command, `/healthz` healthcheck and variables. It's Railway's Infrastructure as Code, which replaced `railway.toml`. Railway generates `DJANGO_SECRET_KEY` and `SIGNS_API_TOKEN`, and wires `DATABASE_URL` to the database and the `BUCKET*` variables to the bucket's credentials. It leaves `ALLOWED_HOSTS` and every `FLIPFIX_*` variable alone, so their values stay on Railway, never in the repo. To change the project, run `npm install` in `.railway/` once (mise provides Node), edit the file, then run `railway config plan` and `railway config apply` from the repo root.
+`.railway/railway.ts` describes the Railway project, `signs`: the Postgres database, the `files` bucket, and the `web` service with its build, pre-deploy command, `/healthz` healthcheck and variables. It's Railway's Infrastructure as Code, which replaced `railway.toml`. Railway generates `DJANGO_SECRET_KEY` and `SIGNS_API_TOKEN`, and wires `DATABASE_URL` to the database and `BUCKET`, `BUCKET_ENDPOINT`, `BUCKET_REGION`, `BUCKET_ACCESS_KEY_ID` and `BUCKET_SECRET_ACCESS_KEY` to the bucket's credentials. Production refuses to start without them. It leaves `ALLOWED_HOSTS` and every `FLIPFIX_*` variable alone, so their values stay on Railway, never in the repo. To change the project, run `npm install` in `.railway/` once (mise provides Node), edit the file, then run `railway config plan` and `railway config apply` from the repo root.
 
 To set it up, an admin:
 

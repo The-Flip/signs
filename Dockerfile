@@ -1,6 +1,7 @@
 # The Signs web app. It renders machine signs with Scribus, so it installs Scribus,
 # a virtual display for it and the fonts the machine sign template uses besides
 # the bundled ones. Passes need Inkscape, which isn't here until they have a page.
+# CI's integration job installs the same packages on the same base; keep them in step.
 # Trixie, because Scribus must be 1.6; bookworm has 1.5.
 FROM ghcr.io/astral-sh/uv:python3.14-trixie-slim
 
@@ -35,5 +36,6 @@ RUN useradd --system --create-home signs
 USER signs
 
 # Two workers is also at most two Scribus renders at once, which bounds memory.
-# The timeout outlasts a render's own, in signs.tools, so that one reports first.
-CMD ["sh", "-c", "exec gunicorn signs.web.wsgi --bind 0.0.0.0:${PORT:-8000} --workers 2 --timeout 150 --access-logfile -"]
+# The timeout outlasts a render's own, TOOL_TIMEOUT_SECONDS in signs.tools, plus
+# copying the template out of the bucket, so a slow render reports as a failure.
+CMD ["sh", "-c", "exec gunicorn signs.web.wsgi --bind 0.0.0.0:${PORT:-8000} --workers 2 --timeout 180 --access-logfile -"]

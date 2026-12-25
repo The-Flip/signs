@@ -11,6 +11,7 @@ from pathlib import Path
 
 import dj_database_url
 import django_stubs_ext
+from botocore.config import Config
 from django.core.exceptions import ImproperlyConfigured
 
 # Lets classes such as ModelForm take type parameters at run time, as the stubs do.
@@ -179,8 +180,15 @@ if PRODUCTION:
             "region_name": env("BUCKET_REGION"),
             "access_key": env("BUCKET_ACCESS_KEY_ID"),
             "secret_key": env("BUCKET_SECRET_ACCESS_KEY"),
-            # Railway's buckets are addressed by host, as bucket.endpoint.
-            "addressing_style": "virtual",
+            "client_config": Config(
+                # Railway's buckets are addressed by host, as bucket.endpoint.
+                s3={"addressing_style": "virtual"},
+                # Give up on a bucket that's down well inside Gunicorn's timeout,
+                # so the page says so rather than the worker being killed.
+                connect_timeout=5,
+                read_timeout=20,
+                retries={"mode": "standard", "max_attempts": 2},
+            ),
             # Each upload has a name of its own; never replace one quietly.
             "file_overwrite": False,
         },

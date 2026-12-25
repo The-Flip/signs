@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from signs.problems import RenderError
 
+# Gunicorn's --timeout, in the Dockerfile, must stay well above this.
 TOOL_TIMEOUT_SECONDS = 120
 
 
