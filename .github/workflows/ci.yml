@@ -1,0 +1,43 @@
+# Checks every pull request and every push to main. The integration tests, which need
+# Inkscape, Scribus and fonts, still run only locally, with `mise run test-all`.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # Python and uv from mise.toml; Node and the Railway CLI aren't needed here.
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: python uv
+
+      - name: Install packages
+        run: uv sync --locked
+
+      # The same hooks as a commit: formatting, lint, types, secrets and agent docs.
+      # no-commit-to-branch only guards local commits to main.
+      - name: Pre-commit hooks
+        env:
+          SKIP: no-commit-to-branch
+        run: uv run pre-commit run --all-files --show-diff-on-failure
+
+      - name: Check for missing migrations
+        run: uv run python manage.py makemigrations --check --dry-run
+
+      - name: Run tests
+        run: uv run pytest

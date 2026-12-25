@@ -8,7 +8,7 @@ mise run test tests/test_cli.py     # Run one file, class, or function
 mise run test-all                   # Run everything, including integration tests
 ```
 
-Integration tests are marked `integration` and drive the real Inkscape and Scribus, so they need the system packages in the README. The pre-push hook runs them.
+Integration tests are marked `integration` and drive the real Inkscape and Scribus, so they need the system packages in the README. The pre-push hook runs them. CI (`.github/workflows/ci.yml`) runs everything else on each pull request and push to main: the pre-commit hooks, a check for missing migrations, and `mise run test`.
 
 ## Patterns
 
