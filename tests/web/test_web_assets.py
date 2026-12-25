@@ -1,15 +1,17 @@
 import hashlib
+import io
 from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from botocore.exceptions import ClientError, EndpointConnectionError
+from botocore.exceptions import ClientError, EndpointConnectionError, ReadTimeoutError
 from django.core.files import File
 from django.core.files.base import ContentFile
 from django.core.files.storage import InMemoryStorage, default_storage
 from django.test import Client
 from pytest_django.fixtures import DjangoCaptureOnCommitCallbacks
+from s3transfer.exceptions import RetriesExceededError
 
 from signs.web.accounts.models import User
 from signs.web.assets import storing, views
@@ -289,9 +291,7 @@ class UnreachableStorage(InMemoryStorage):
 
 @pytest.fixture
 def unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
-    down = UnreachableStorage()
-    monkeypatch.setattr(storing, "default_storage", down)
-    monkeypatch.setattr(views, "default_storage", down)
+    use_storage(monkeypatch, UnreachableStorage())
 
 
 def test_a_download_when_storage_is_down_says_so(
@@ -315,6 +315,74 @@ def test_a_delete_when_storage_is_down_still_deletes_the_record(
     Asset.objects.create(path="logo.png", file="assets/logo.png", size=4, sha256="")
     with django_capture_on_commit_callbacks(execute=True):
         delete_asset("logo.png")
+    assert not Asset.objects.exists()
+
+
+class UnfetchedStream(io.BytesIO):
+    """A bucket file's bytes, which S3 fetches only when the file is first used."""
+
+    @property
+    def closed(self) -> bool:
+        raise ClientError({"Error": {"Code": "503", "Message": "Slow Down"}}, "GetObject")
+
+
+class FailsAfterOpening(InMemoryStorage):
+    def _open(self, name: str, mode: str = "rb") -> File[bytes]:
+        return File(UnfetchedStream(), name)
+
+
+class RetriesRunOut(InMemoryStorage):
+    def _open(self, name: str, mode: str = "rb") -> File[bytes]:
+        raise RetriesExceededError(ReadTimeoutError(endpoint_url="https://storage.example.org"))
+
+
+class RefusesWrites(InMemoryStorage):
+    def _save(self, name: str, content: File[bytes]) -> str:
+        raise EndpointConnectionError(endpoint_url="https://storage.example.org")
+
+
+def use_storage(monkeypatch: pytest.MonkeyPatch, storage: InMemoryStorage) -> None:
+    monkeypatch.setattr(storing, "default_storage", storage)
+    monkeypatch.setattr(views, "default_storage", storage)
+
+
+def test_a_download_whose_bytes_fail_after_opening_says_so(
+    client: Client, manager: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_storage(monkeypatch, FailsAfterOpening())
+    Asset.objects.create(path="logo.png", file="assets/logo.png", size=4, sha256="")
+    assert client.get("/assets/files/logo.png").status_code == 503
+
+
+def test_copying_out_when_downloads_keep_failing_is_reported(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_storage(monkeypatch, RetriesRunOut())
+    Asset.objects.create(path="kit/sign.sla", file="assets/sign.sla", size=4, sha256="")
+    with pytest.raises(AssetError, match="Couldn't read kit/sign.sla"):
+        copy_with_folder("kit/sign.sla", tmp_path)
+
+
+def test_copying_out_stops_once_it_takes_too_long(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stored("kit/sign.sla")
+    stored("kit/logo.png")
+    clock = iter([0.0, 0.0, storing.COPY_BUDGET_SECONDS + 1])
+    monkeypatch.setattr(storing, "monotonic", lambda: next(clock))
+    with pytest.raises(AssetError, match="took over"):
+        copy_with_folder("kit/sign.sla", tmp_path)
+
+
+def test_an_upload_when_storage_is_down_says_so_and_keeps_nothing(
+    client: Client, manager: User, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_storage(monkeypatch, RefusesWrites())
+    response = client.post(
+        "/assets/upload/", {"folder": "", "file": [ContentFile(b"1", name="one.png")]}
+    )
+    assert response.status_code == 503
+    assert "nothing was uploaded" in response.content.decode()
     assert not Asset.objects.exists()
 
 

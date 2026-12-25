@@ -37,5 +37,7 @@ USER signs
 
 # Two workers is also at most two Scribus renders at once, which bounds memory.
 # The timeout outlasts a render's own, TOOL_TIMEOUT_SECONDS in signs.tools, plus
-# copying the template out of the bucket, so a slow render reports as a failure.
+# copying the template out of the bucket, COPY_BUDGET_SECONDS in
+# signs.web.assets.storing, and one slow last file, so a slow render or bucket
+# reports as a failure.
 CMD ["sh", "-c", "exec gunicorn signs.web.wsgi --bind 0.0.0.0:${PORT:-8000} --workers 2 --timeout 180 --access-logfile -"]

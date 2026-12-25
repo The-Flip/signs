@@ -40,6 +40,10 @@ def upload(request: HttpRequest) -> HttpResponse:
     except AssetError as error:
         form.add_error("file", str(error))
         return file_list(request, form, status=400)
+    except STORAGE_ERRORS:
+        logger.exception("Couldn't save uploads to storage")
+        form.add_error("file", "Storage isn't answering, so nothing was uploaded. Try again soon.")
+        return file_list(request, form, status=503)
     messages.success(request, f"Uploaded {', '.join(path for path, _ in uploads)}.")
     return redirect("assets")
 
@@ -53,9 +57,18 @@ def download(request: HttpRequest, path: str) -> HttpResponseBase:
         # The record stays, so the file can be uploaded again or deleted.
         raise Http404(f"{path} is missing from storage") from error
     except STORAGE_ERRORS:
-        logger.exception("Couldn't read %s from storage", path)
-        return HttpResponse("Storage isn't answering. Try again soon.", status=503)
-    return FileResponse(content, as_attachment=True, filename=asset.name)
+        return storage_unavailable(path)
+    try:
+        # The bucket fetches the bytes only now, as the response sizes them.
+        return FileResponse(content, as_attachment=True, filename=asset.name)
+    except STORAGE_ERRORS:
+        content.close()
+        return storage_unavailable(path)
+
+
+def storage_unavailable(path: str) -> HttpResponse:
+    logger.exception("Couldn't read %s from storage", path)
+    return HttpResponse("Storage isn't answering. Try again soon.", status=503)
 
 
 @require_POST
