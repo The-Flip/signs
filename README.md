@@ -9,10 +9,10 @@ It has a CLI and a web interface. See [`docs/Architecture.md`](docs/Architecture
 Requires [mise](https://mise.jdx.dev/), which installs Python and [uv](https://docs.astral.sh/uv/), plus these system packages:
 
 ```bash
-sudo apt install inkscape scribus xvfb fontconfig
+sudo apt install inkscape scribus xvfb xauth fontconfig fonts-dejavu-core
 ```
 
-The integration tests also need `poppler-utils`.
+The integration tests also need `poppler-utils`, for `pdffonts`.
 
 Scribus must be 1.6.x. Then:
 

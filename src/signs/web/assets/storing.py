@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 
+from botocore.exceptions import BotoCoreError, ClientError
 from django.core.files import File
 from django.core.files.storage import default_storage
 from django.db import connection, transaction
@@ -26,6 +27,12 @@ MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 # A stored name keeps a short extension, so storage and downloads know the type,
 # and drops a long one, so the name always fits its column.
 MAX_STORED_SUFFIX = 10
+
+
+# What storage raises when it can't do as asked: OSError on disk, which is also
+# what the bucket raises for a missing file, and botocore's own for anything else
+# the bucket refuses or can't be reached for.
+STORAGE_ERRORS = (OSError, BotoCoreError, ClientError)
 
 
 class AssetError(Exception):
@@ -142,7 +149,7 @@ def discard(name: str) -> None:
     """Delete bytes nothing uses. A failure only leaves them unused, so it's logged."""
     try:
         default_storage.delete(name)
-    except OSError:
+    except STORAGE_ERRORS:
         logger.exception("Could not delete unused bytes %s", name)
 
 
@@ -170,6 +177,6 @@ def copy_with_folder(path: str, dest: Path) -> Path:
             target.parent.mkdir(parents=True, exist_ok=True)
             with default_storage.open(asset.stored_name, "rb") as source, target.open("wb") as copy:
                 shutil.copyfileobj(source, copy)
-        except OSError as error:
+        except STORAGE_ERRORS as error:
             raise AssetError(f"Couldn't read {asset.path} from storage: {error}") from error
     return dest / PurePosixPath(path).name
