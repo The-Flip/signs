@@ -13,8 +13,6 @@ import dj_database_url
 import django_stubs_ext
 from django.core.exceptions import ImproperlyConfigured
 
-from signs.machine_signs import TEMPLATE_VARIABLE
-
 # Lets classes such as ModelForm take type parameters at run time, as the stubs do.
 django_stubs_ext.monkeypatch()
 
@@ -72,6 +70,7 @@ INSTALLED_APPS = [
     "signs.web",
     "signs.web.accounts",
     "signs.web.machines",
+    "signs.web.assets",
 ]
 
 MIDDLEWARE = [
@@ -137,10 +136,18 @@ FLIPFIX_OAUTH_CLIENT_SECRET = env("FLIPFIX_OAUTH_CLIENT_SECRET")
 # The bearer token programs such as the CLI use. Blank refuses every one.
 SIGNS_API_TOKEN = env("SIGNS_API_TOKEN")
 
-# The Scribus template the edit page's PDF preview fills, the one the CLI's
-# render-machines uses. Without one, the edit page offers no PDF preview.
-# Optional, even in production, so it doesn't use env().
-SIGNS_MACHINE_TEMPLATE = os.environ.get(TEMPLATE_VARIABLE, "").strip()
+# Uploaded files, such as templates, which only views that check access serve, so
+# they have no MEDIA_URL. Production will keep them in a bucket.
+MEDIA_ROOT = REPO_ROOT / "data" / "media"
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+}
+
+# The uploaded Scribus template the edit page's PDF preview fills, by its path
+# among the files, such as machine-signs/template.sla. It's optional, even in
+# production, so it doesn't use env(). Without it, there's no PDF preview.
+SIGNS_MACHINE_TEMPLATE_ASSET = os.environ.get("SIGNS_MACHINE_TEMPLATE_ASSET", "").strip()
 
 # signs.flipfix reads the machine list's key itself; production just insists on it.
 env("FLIPFIX_API_KEY")
@@ -162,10 +169,7 @@ if PRODUCTION:
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
     SECURE_HSTS_SECONDS = int(timedelta(days=365).total_seconds())
-    STORAGES = {
-        "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
-        "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
-    }
+    STORAGES["staticfiles"] = {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"}
 
 LOGGING = {
     "version": 1,

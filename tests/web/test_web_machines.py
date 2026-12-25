@@ -5,6 +5,7 @@ from pathlib import Path
 import httpx
 import pytest
 from django.core.cache import cache
+from django.core.files.base import ContentFile
 from django.core.management import CommandError, call_command
 from django.test import Client
 from pypdf import PdfReader
@@ -16,6 +17,7 @@ from signs.machines import SignContent as SignColumns
 from signs.problems import MachineDataError, Problem, ProblemKind, RenderError, TemplateCheckError
 from signs.sla_fill import fill_template
 from signs.web.accounts.models import User
+from signs.web.assets.storing import save_asset
 from signs.web.machines import importing, listing, views
 from signs.web.machines.editing import EditConflictError, save_sign
 from signs.web.machines.importing import import_signs
@@ -25,6 +27,8 @@ from signs.web.routing import Capability
 REPO = Path(__file__).parents[2]
 MACHINE_DATA = REPO / "data" / "machines.csv"
 TEMPLATE = REPO / "tests" / "fixtures" / "machine-sign.sla"
+LOGO = TEMPLATE.with_name("TheFlip_logo_large_turquoise.png")
+TEMPLATE_ASSET = f"machine-signs/{TEMPLATE.name}"
 BALLYHOO = Machine("M0001", "Ballyhoo", "Museum")
 CAROM = Machine("M0002", "Carom", "Storage")
 LOST = Machine("M0003", "Lost", "Basement")
@@ -51,7 +55,15 @@ def flipfix(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Machine]]:
 
 @pytest.fixture
 def template_set(settings: Settings) -> None:
-    settings.SIGNS_MACHINE_TEMPLATE = str(TEMPLATE)
+    """The fixture template and its logo uploaded, and named as the machine template."""
+    upload_template()
+    settings.SIGNS_MACHINE_TEMPLATE_ASSET = TEMPLATE_ASSET
+
+
+def upload_template() -> None:
+    for fixture in (TEMPLATE, LOGO):
+        file = ContentFile(fixture.read_bytes(), name=fixture.name)
+        save_asset(f"machine-signs/{fixture.name}", file, uploaded_by=None)
 
 
 @pytest.fixture
@@ -60,7 +72,9 @@ def rendered(template_set: None, monkeypatch: pytest.MonkeyPatch) -> list[SignCo
     previewed: list[SignColumns] = []
 
     def preview_sign(content: SignColumns, template: Path) -> bytes:
-        assert template == TEMPLATE
+        # Copied out of storage, with the logo it links beside it.
+        assert template.read_bytes() == TEMPLATE.read_bytes()
+        assert (template.parent / LOGO.name).read_bytes() == LOGO.read_bytes()
         previewed.append(content)
         return b"%PDF-1.7 stand-in"
 
@@ -489,12 +503,14 @@ def test_the_pdf_preview_is_the_sign_scribus_renders(client: Client, editor: Use
     assert "50,000" in text
 
 
-def test_the_edit_page_offers_a_pdf_preview_only_with_a_template(
+def test_the_edit_page_offers_a_pdf_preview_only_once_the_template_is_uploaded(
     client: Client, editor: User, settings: Settings
 ) -> None:
     saved()
     assert "Preview PDF" not in client.get("/machines/M0001/").content.decode()
-    settings.SIGNS_MACHINE_TEMPLATE = str(TEMPLATE)
+    settings.SIGNS_MACHINE_TEMPLATE_ASSET = TEMPLATE_ASSET
+    assert "Preview PDF" not in client.get("/machines/M0001/").content.decode()
+    upload_template()
     assert "Preview PDF" in client.get("/machines/M0001/").content.decode()
 
 
@@ -503,7 +519,7 @@ def test_without_a_template_the_pdf_preview_says_it_is_not_set_up(
 ) -> None:
     response = client.post("/machines/M0001/sign.pdf", form_data(saved()))
     assert response.status_code == 503
-    assert "SIGNS_MACHINE_TEMPLATE" in response.content.decode()
+    assert "SIGNS_MACHINE_TEMPLATE_ASSET" in response.content.decode()
 
 
 # ---- History ----

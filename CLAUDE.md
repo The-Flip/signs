@@ -174,7 +174,8 @@ signs/
 │       ├── routing.py   # path() with declared access, and the capabilities
 │       ├── middleware.py  # Enforces each route's access
 │       ├── accounts/    # Signing in through FlipFix, and the User model
-│       └── machines/    # Machine sign content, its revisions, and the editing pages
+│       ├── machines/    # Machine sign content, its revisions, and the editing pages
+│       └── assets/      # Uploaded files, such as templates, and the Files page
 ├── manage.py      # Django's management commands for the web app
 └── tests/
     └── web/       # Web app tests, with pytest-django

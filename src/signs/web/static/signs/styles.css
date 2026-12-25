@@ -325,6 +325,47 @@ code {
   text-align: center;
 }
 
+/* ---- Files ---- */
+.upload-form {
+  margin-bottom: var(--space-4);
+}
+
+.asset-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.asset-list li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+.asset-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0 var(--space-3);
+  align-items: center;
+  padding: var(--space-2) var(--space-4);
+}
+
+.asset-row__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.asset-row__meta {
+  grid-row: 2;
+  font-size: 0.875rem;
+}
+
+.asset-row form {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
 /* ---- Fields ---- */
 .field {
   display: flex;

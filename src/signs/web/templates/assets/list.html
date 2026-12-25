@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Files{% endblock %}
+{% block head %}<script src="{% static 'signs/assets.js' %}" defer></script>{% endblock %}
+{% block content %}
+  <h1>Files</h1>
+  <p class="muted">Templates and their images, which the public repo can't hold. Keep a template's images in its folder, where it links them.</p>
+
+  {% if form.errors %}
+    <div class="notice notice--bad" role="alert">
+      <p>Nothing was uploaded. Fix these first:</p>
+      <ul>
+        {% for field in form %}{% for error in field.errors %}<li>{{ error }}</li>{% endfor %}{% endfor %}
+        {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  <form method="post" action="{% url 'asset-upload' %}" enctype="multipart/form-data" class="upload-form">
+    {% csrf_token %}
+    <fieldset>
+      <legend>Upload</legend>
+      {% include "_field.html" with field=form.folder %}
+      {% include "_field.html" with field=form.file %}
+      <p class="muted">A file with the same name in that folder is replaced.</p>
+      <button class="button" type="submit">Upload</button>
+    </fieldset>
+  </form>
+
+  {% for folder, files in folders %}
+    <section class="asset-folder">
+      <h2>{{ folder|default:"Top" }}</h2>
+      <ul class="asset-list">
+        {% for file in files %}
+          <li class="asset-row">
+            <a class="asset-row__name" href="{% url 'asset-download' file.path %}">{{ file.name }}</a>
+            <span class="asset-row__meta muted">{{ file.size|filesizeformat }} · {{ file.uploaded_at|date:"M j, Y" }}{% if file.uploaded_by %} · {{ file.uploaded_by.display_name }}{% endif %}</span>
+            <form method="post" action="{% url 'asset-delete' %}" data-confirm="Delete {{ file.path }}? A template that links it won't render.">
+              {% csrf_token %}
+              <input type="hidden" name="path" value="{{ file.path }}">
+              <button class="button button--quiet" type="submit" aria-label="Delete {{ file.path }}">Delete</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% empty %}
+    <p>No files yet.</p>
+  {% endfor %}
+{% endblock %}

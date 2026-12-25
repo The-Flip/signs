@@ -45,6 +45,7 @@ mise.local.toml
 # The web app's development database and key, and collected static files
 /data/web.sqlite3
 /data/web-secret-key
+/data/media/
 /staticfiles/
 
 # Railway's SDK, installed for railway config plan

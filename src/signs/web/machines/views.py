@@ -3,6 +3,7 @@
 import logging
 import re
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from django.conf import settings
 from django.contrib import messages
@@ -18,6 +19,8 @@ from signs.problems import MachineDataError, RenderError, SignTextError, Templat
 from signs.render import describe_problems
 from signs.sign_text import parse_markdown
 from signs.web.accounts.session import signed_in_user
+from signs.web.assets.models import Asset
+from signs.web.assets.storing import copy_with_folder
 from signs.web.machines.editing import EditConflictError, save_sign
 from signs.web.machines.forms import SignForm
 from signs.web.machines.listing import find_machine, machine_list, why_not_ready
@@ -158,7 +161,9 @@ def sign_pdf(request: HttpRequest, asset_id: str) -> HttpResponse:
     if not form.is_valid():
         return pdf_failed(request, asset_id, form_problems(form))
     try:
-        pdf = preview_sign(sign_columns(asset_id, form.sign_values()), template)
+        with TemporaryDirectory(prefix="signs-template-") as work:
+            filled = copy_with_folder(template.path, Path(work))
+            pdf = preview_sign(sign_columns(asset_id, form.sign_values()), filled)
     except TemplateCheckError as error:
         return pdf_failed(request, asset_id, describe_problems(error.problems))
     except RenderError:
@@ -169,10 +174,10 @@ def sign_pdf(request: HttpRequest, asset_id: str) -> HttpResponse:
     return pdf_response(pdf, asset_id)
 
 
-def machine_template() -> Path | None:
-    """The Scribus template PDF previews fill, or None if none is set."""
-    configured = settings.SIGNS_MACHINE_TEMPLATE
-    return Path(configured) if configured else None
+def machine_template() -> Asset | None:
+    """The uploaded Scribus template PDF previews fill, or None if there's none."""
+    configured = settings.SIGNS_MACHINE_TEMPLATE_ASSET
+    return Asset.objects.filter(path=configured).first() if configured else None
 
 
 def form_problems(form: SignForm) -> list[str]:

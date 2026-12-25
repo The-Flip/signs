@@ -1,0 +1,178 @@
+import hashlib
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
+from django.test import Client
+from pytest_django.fixtures import DjangoCaptureOnCommitCallbacks
+
+from signs.web.accounts.models import User
+from signs.web.assets import storing
+from signs.web.assets.models import Asset, path_problem
+from signs.web.assets.storing import AssetError, copy_with_folder, delete_asset, save_asset
+from signs.web.routing import Capability
+
+SignIn = Callable[..., User]
+
+pytestmark = pytest.mark.django_db
+
+
+@pytest.fixture
+def manager(sign_in: SignIn) -> User:
+    return sign_in(Capability.MANAGE_ASSETS)
+
+
+def stored(path: str, content: bytes = b"logo") -> Asset:
+    return save_asset(path, ContentFile(content, name=Path(path).name), uploaded_by=None)
+
+
+def read(asset: Asset) -> bytes:
+    with default_storage.open(asset.stored_name) as file:
+        data: bytes = file.read()
+    return data
+
+
+# ---- Paths ----
+
+
+@pytest.mark.parametrize(
+    "path", ["logo.png", "machine-signs/template 2026.sla", "a/b/c_d.PNG", "x" * 200]
+)
+def test_ordinary_paths_are_fine(path: str) -> None:
+    assert path_problem(path) is None
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["", "/logo.png", "../logo.png", "a/../b.png", "a//b.png", "a/.hidden", "a/b/", "x" * 256],
+)
+def test_paths_that_could_escape_or_confuse_are_refused(path: str) -> None:
+    assert path_problem(path) is not None
+
+
+# ---- Storing ----
+
+
+def test_an_upload_is_kept_with_who_sent_it_and_its_checksum(sign_in: SignIn) -> None:
+    uploader = sign_in(Capability.MANAGE_ASSETS)
+    asset = save_asset(
+        "machine-signs/logo.png", ContentFile(b"logo", name="logo.png"), uploaded_by=uploader
+    )
+    assert (asset.folder, asset.name, asset.size) == ("machine-signs", "logo.png", 4)
+    assert asset.sha256 == hashlib.sha256(b"logo").hexdigest()
+    assert asset.uploaded_by == uploader
+    assert read(asset) == b"logo"
+
+
+def test_replacing_a_file_keeps_its_path_and_drops_the_old_content(
+    django_capture_on_commit_callbacks: DjangoCaptureOnCommitCallbacks,
+) -> None:
+    old = stored("logo.png", b"old").stored_name
+    with django_capture_on_commit_callbacks(execute=True):
+        new = stored("logo.png", b"new")
+    assert Asset.objects.count() == 1
+    assert read(new) == b"new"
+    assert not default_storage.exists(old)
+
+
+def test_the_same_content_at_two_paths_is_stored_once_and_outlives_either(
+    django_capture_on_commit_callbacks: DjangoCaptureOnCommitCallbacks,
+) -> None:
+    first = stored("a/logo.png")
+    second = stored("b/logo.png")
+    assert first.stored_name == second.stored_name
+    with django_capture_on_commit_callbacks(execute=True):
+        delete_asset("a/logo.png")
+    assert read(Asset.objects.get()) == b"logo"
+
+
+def test_deleting_the_last_use_removes_the_content(
+    django_capture_on_commit_callbacks: DjangoCaptureOnCommitCallbacks,
+) -> None:
+    name = stored("logo.png").stored_name
+    with django_capture_on_commit_callbacks(execute=True):
+        delete_asset("logo.png")
+    assert not Asset.objects.exists()
+    assert not default_storage.exists(name)
+
+
+def test_an_upload_too_big_or_badly_named_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(storing, "MAX_UPLOAD_BYTES", 3)
+    with pytest.raises(AssetError, match="bigger"):
+        stored("logo.png", b"logo")
+    with pytest.raises(AssetError, match="letters"):
+        stored("../logo.png")
+    assert not Asset.objects.exists()
+
+
+def test_a_template_is_copied_out_with_everything_beside_and_below_it(tmp_path: Path) -> None:
+    stored("machine-signs/sign.sla", b"<sla/>")
+    stored("machine-signs/images/logo.png")
+    stored("other/sign.sla", b"other")
+    template = copy_with_folder("machine-signs/sign.sla", tmp_path)
+    assert template == tmp_path / "sign.sla"
+    assert template.read_bytes() == b"<sla/>"
+    assert (tmp_path / "images" / "logo.png").read_bytes() == b"logo"
+    assert sorted(p.name for p in tmp_path.rglob("*")) == ["images", "logo.png", "sign.sla"]
+
+
+# ---- Pages ----
+
+
+def test_files_need_the_manage_assets_capability(client: Client, sign_in: SignIn) -> None:
+    sign_in(Capability.EDIT_SIGNS)
+    stored("logo.png")
+    assert client.get("/assets/").status_code == 403
+    assert client.get("/assets/files/logo.png").status_code == 403
+    assert client.post("/assets/upload/").status_code == 403
+    assert client.post("/assets/delete/", {"path": "logo.png"}).status_code == 403
+    assert Asset.objects.exists()
+
+
+def test_the_list_shows_each_file_by_folder(client: Client, manager: User) -> None:
+    stored("machine-signs/sign.sla")
+    stored("logo.png")
+    page = client.get("/assets/").content.decode()
+    assert "machine-signs" in page
+    assert "sign.sla" in page
+    assert "logo.png" in page
+
+
+def test_several_files_can_be_uploaded_into_a_folder(client: Client, manager: User) -> None:
+    files = [ContentFile(b"one", name="one.png"), ContentFile(b"two", name="two.sla")]
+    response = client.post("/assets/upload/", {"folder": "/machine-signs/", "file": files})
+    assert response.status_code == 302
+    assert [(a.path, a.uploaded_by) for a in Asset.objects.all()] == [
+        ("machine-signs/one.png", manager),
+        ("machine-signs/two.sla", manager),
+    ]
+
+
+def test_an_upload_that_would_not_store_is_refused_with_the_reason(
+    client: Client, manager: User
+) -> None:
+    response = client.post(
+        "/assets/upload/", {"folder": "a/../b", "file": [ContentFile(b"x", name="x.png")]}
+    )
+    assert response.status_code == 400
+    assert "letters" in response.content.decode()
+    assert not Asset.objects.exists()
+
+
+def test_a_file_downloads_under_its_own_name(client: Client, manager: User) -> None:
+    stored("machine-signs/logo.png")
+    response = client.get("/assets/files/machine-signs/logo.png")
+    assert response.status_code == 200
+    assert response.getvalue() == b"logo"
+    assert response["Content-Disposition"] == 'attachment; filename="logo.png"'
+    assert client.get("/assets/files/machine-signs/missing.png").status_code == 404
+
+
+def test_a_file_can_be_deleted(client: Client, manager: User) -> None:
+    stored("logo.png")
+    response = client.post("/assets/delete/", {"path": "logo.png"})
+    assert response.status_code == 302
+    assert not Asset.objects.exists()
+    assert client.post("/assets/delete/", {"path": "logo.png"}).status_code == 404
