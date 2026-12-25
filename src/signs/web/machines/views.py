@@ -1,7 +1,10 @@
 """Choosing a machine, and editing, previewing and restoring its sign."""
 
+import logging
 import re
+from pathlib import Path
 
+from django.conf import settings
 from django.contrib import messages
 from django.forms.models import model_to_dict
 from django.http import Http404, HttpRequest, HttpResponse
@@ -10,7 +13,9 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from signs.flipfix import Machine
-from signs.problems import MachineDataError, SignTextError
+from signs.machine_signs import preview_sign
+from signs.problems import MachineDataError, RenderError, SignTextError, TemplateCheckError
+from signs.render import describe_problems
 from signs.sign_text import parse_markdown
 from signs.web.accounts.session import signed_in_user
 from signs.web.machines.editing import EditConflictError, save_sign
@@ -22,10 +27,15 @@ from signs.web.machines.models import (
     SignContent,
     SignRevision,
     changed_fields,
+    sign_columns,
 )
+
+logger = logging.getLogger(__name__)
 
 # Short enough that int() always takes it; no sign has a billion versions.
 VERSION_NUMBER = re.compile(r"[0-9]{1,9}")
+# What a PDF's suggested file name may hold, so an odd asset id can't break the header.
+SAFE_FILENAME = re.compile(r"[A-Za-z0-9_-]+")
 
 
 @require_GET
@@ -89,6 +99,7 @@ def edit(request: HttpRequest, asset_id: str) -> HttpResponseBase:
         "conflict": conflict,
         "restoring": restoring,
         "preview": preview_context(str(form["main_text"].value() or "")),
+        "can_preview_pdf": machine_template() is not None,
     }
     return render(request, "machines/edit.html", context)
 
@@ -131,6 +142,62 @@ def preview_context(text: str) -> dict[str, object]:
         return {"paragraphs": parse_markdown(text) if text.strip() else []}
     except SignTextError as error:
         return {"error": str(error)}
+
+
+@require_POST
+def sign_pdf(request: HttpRequest, asset_id: str) -> HttpResponse:
+    """The sign as the form has it, saved or not, rendered as it would print.
+
+    Unlike editing, this doesn't ask FlipFix whether the machine exists: a preview
+    saves nothing, so there's nothing to protect.
+    """
+    template = machine_template()
+    if template is None:
+        return render(request, "machines/pdf_unavailable.html", status=503)
+    form = SignForm(request.POST)
+    if not form.is_valid():
+        return pdf_failed(request, asset_id, form_problems(form))
+    try:
+        pdf = preview_sign(sign_columns(asset_id, form.sign_values()), template)
+    except TemplateCheckError as error:
+        return pdf_failed(request, asset_id, describe_problems(error.problems))
+    except RenderError:
+        # Nothing the editor can fix, such as a missing template or Scribus failing.
+        logger.exception("Could not preview the sign for %s", asset_id)
+        context = {"asset_id": asset_id}
+        return render(request, "machines/pdf_error.html", context, status=500)
+    return pdf_response(pdf, asset_id)
+
+
+def machine_template() -> Path | None:
+    """The Scribus template PDF previews fill, or None if none is set."""
+    configured = settings.SIGNS_MACHINE_TEMPLATE
+    return Path(configured) if configured else None
+
+
+def form_problems(form: SignForm) -> list[str]:
+    """Each of the form's errors, labelled with its field where it has one."""
+    problems = [f"{field.label}: {error}" for field in form for error in field.errors]
+    return [*problems, *form.non_field_errors()]
+
+
+def pdf_failed(request: HttpRequest, asset_id: str, problems: list[str]) -> HttpResponse:
+    """Why the sign wouldn't print as it is, for the editor to fix."""
+    context = {"asset_id": asset_id, "problems": problems}
+    return render(request, "machines/pdf_failed.html", context, status=422)
+
+
+def pdf_response(pdf: bytes, asset_id: str) -> HttpResponse:
+    """The PDF, to show in the browser tab and never keep, since it may not be saved."""
+    filename = asset_id if SAFE_FILENAME.fullmatch(asset_id) else "sign"
+    return HttpResponse(
+        pdf,
+        content_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{filename}.pdf"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @require_GET

@@ -34,6 +34,14 @@ COLUMN_FIELDS = {column: field for field, column in FIELD_COLUMNS.items()}
 ASSET_ID_COLUMN = "asset_id"
 
 
+def sign_columns(asset_id: str, values: Mapping[str, str]) -> SignColumns:
+    """Field values as templates and the CLI see them, keyed by column."""
+    return {
+        ASSET_ID_COLUMN: asset_id,
+        **{column: values[field] for field, column in FIELD_COLUMNS.items()},
+    }
+
+
 def short_text(label: str, help_text: str = "") -> models.CharField[str, str]:
     return models.CharField(label, max_length=200, blank=True, help_text=help_text)
 
@@ -75,10 +83,7 @@ class SignContent(models.Model):
 
     def columns(self) -> SignColumns:
         """The content as templates and the CLI see it, keyed by column."""
-        return {
-            ASSET_ID_COLUMN: self.asset_id,
-            **{column: getattr(self, field) for field, column in FIELD_COLUMNS.items()},
-        }
+        return sign_columns(self.asset_id, self.field_values())
 
 
 # Each sign field's name as people read it, such as "Main text".

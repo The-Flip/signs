@@ -57,7 +57,10 @@ function setUpUnsavedWarning(form) {
   // A form sent back unsaved, for errors or a conflict, starts out unsaved.
   let dirty = form.dataset.unsavedWarning === "unsaved";
   form.addEventListener("input", () => (dirty = true));
-  form.addEventListener("submit", () => (dirty = false));
+  // A PDF preview opens in another tab and saves nothing, so the form stays unsaved.
+  form.addEventListener("submit", (event) => {
+    if (!event.submitter?.hasAttribute("data-preview-pdf")) dirty = false;
+  });
   window.addEventListener("beforeunload", (event) => {
     if (dirty) event.preventDefault();
   });

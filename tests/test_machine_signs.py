@@ -101,3 +101,27 @@ def test_run_with_incomplete_machines_is_not_clean() -> None:
 
 def test_run_that_printed_nothing_is_not_clean() -> None:
     assert not SignRun([], [], []).is_clean
+
+
+# ---- One sign, for a preview ----
+
+
+@pytest.mark.usefixtures("fake_render")
+def test_a_preview_is_one_signs_pdf() -> None:
+    pdf = machine_signs.preview_sign({**CONTENT, "asset_id": GOOD.asset_id}, TEMPLATE)
+    assert pdf.startswith(b"%PDF")
+
+
+def test_a_preview_reports_what_its_checks_found(monkeypatch: pytest.MonkeyPatch) -> None:
+    def render(source: Path, dest: Path) -> None:
+        raise TemplateCheckError([Problem(ProblemKind.OVERFLOW, "Page 1: cut off")])
+
+    monkeypatch.setattr(machine_signs, "render", render)
+    with pytest.raises(TemplateCheckError) as raised:
+        machine_signs.preview_sign(CONTENT, TEMPLATE)
+    assert [problem.message for problem in raised.value.problems] == ["Page 1: cut off"]
+
+
+def test_a_preview_needs_a_scribus_template(tmp_path: Path) -> None:
+    with pytest.raises(RenderError, match="Scribus template"):
+        machine_signs.preview_sign(CONTENT, tmp_path / "sign.svg")

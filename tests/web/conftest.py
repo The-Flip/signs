@@ -18,6 +18,7 @@ def web_settings(settings: Settings) -> Settings:
     settings.FLIPFIX_OAUTH_CLIENT_SECRET = secrets.token_hex(16)
     settings.SIGNS_API_TOKEN = secrets.token_hex(16)
     settings.SIGNS_DEV_LOGIN = False
+    settings.SIGNS_MACHINE_TEMPLATE = ""
     return settings
 
 

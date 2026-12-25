@@ -103,6 +103,8 @@ uv run python manage.py runserver
 
 Then open <http://localhost:8000>. Without FlipFix's OAuth settings, signing in lets you choose who you are and what you may do. To sign in through FlipFix, set `FLIPFIX_OAUTH_CLIENT_ID` and `FLIPFIX_OAUTH_CLIENT_SECRET` under `[env]` in `mise.local.toml`, for a FlipFix application whose redirect URIs include `http://localhost:8000/login/callback/`.
 
+To preview signs as PDFs from the edit page, set `SIGNS_MACHINE_TEMPLATE` to the machine signs' Scribus template, as for `render-machines`. Rendering needs the same system packages and fonts as the CLI.
+
 Deploying it is covered in [`docs/Architecture.md`](docs/Architecture.md#deployment).
 
 ## Fonts

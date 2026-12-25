@@ -1,3 +1,4 @@
+import io
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -6,14 +7,16 @@ import pytest
 from django.core.cache import cache
 from django.core.management import CommandError, call_command
 from django.test import Client
+from pypdf import PdfReader
 from pytest_django.fixtures import Settings
 
 from signs import content_api
 from signs.flipfix import Machine
-from signs.problems import MachineDataError
+from signs.machines import SignContent as SignColumns
+from signs.problems import MachineDataError, Problem, ProblemKind, RenderError, TemplateCheckError
 from signs.sla_fill import fill_template
 from signs.web.accounts.models import User
-from signs.web.machines import importing, listing
+from signs.web.machines import importing, listing, views
 from signs.web.machines.editing import EditConflictError, save_sign
 from signs.web.machines.importing import import_signs
 from signs.web.machines.models import FIELD_COLUMNS, SignContent, SignRevision
@@ -44,6 +47,32 @@ def flipfix(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Machine]]:
     cache.clear()
     yield machines
     cache.clear()
+
+
+@pytest.fixture
+def template_set(settings: Settings) -> None:
+    settings.SIGNS_MACHINE_TEMPLATE = str(TEMPLATE)
+
+
+@pytest.fixture
+def rendered(template_set: None, monkeypatch: pytest.MonkeyPatch) -> list[SignColumns]:
+    """Each sign content previewed, with Scribus replaced by a stand-in PDF."""
+    previewed: list[SignColumns] = []
+
+    def preview_sign(content: SignColumns, template: Path) -> bytes:
+        assert template == TEMPLATE
+        previewed.append(content)
+        return b"%PDF-1.7 stand-in"
+
+    monkeypatch.setattr(views, "preview_sign", preview_sign)
+    return previewed
+
+
+def failing_preview(monkeypatch: pytest.MonkeyPatch, error: Exception) -> None:
+    def preview_sign(content: SignColumns, template: Path) -> bytes:
+        raise error
+
+    monkeypatch.setattr(views, "preview_sign", preview_sign)
 
 
 @pytest.fixture
@@ -239,6 +268,7 @@ def test_signs_need_the_edit_signs_capability(client: Client, sign_in: SignIn) -
     sign_in(Capability.PRINT_PASSES)
     assert client.get("/machines/").status_code == 403
     assert client.get("/machines/M0001/").status_code == 403
+    assert client.post("/machines/M0001/sign.pdf").status_code == 403
 
 
 # ---- Editing ----
@@ -366,6 +396,114 @@ def test_preview_shows_styles_and_escapes_html(client: Client, editor: User) -> 
 def test_preview_says_what_is_wrong_with_the_markup(client: Client, editor: User) -> None:
     response = client.post("/machines/M0001/preview/", {"main_text": "*a"})
     assert "Unmatched markup" in response.content.decode()
+
+
+# ---- PDF preview ----
+
+
+def test_the_pdf_preview_renders_the_form_as_it_is_without_saving(
+    client: Client, editor: User, rendered: list[SignColumns]
+) -> None:
+    sign = saved()
+    response = client.post("/machines/M0001/sign.pdf", form_data(sign, main_text="Unsaved"))
+
+    assert response.status_code == 200
+    assert response["Content-Type"] == "application/pdf"
+    assert response["Content-Disposition"] == 'inline; filename="M0001.pdf"'
+    assert response["Cache-Control"] == "no-store"
+    assert response.content == b"%PDF-1.7 stand-in"
+    assert rendered == [{**sign.columns(), "MainText": "Unsaved"}]
+    assert SignContent.objects.get().version == 1
+
+
+def test_a_machine_without_a_sign_yet_can_be_previewed(
+    client: Client, editor: User, rendered: list[SignColumns]
+) -> None:
+    response = client.post("/machines/M0002/sign.pdf", form_data(None, main_text="New"))
+    assert response.status_code == 200
+    assert rendered[0]["asset_id"] == "M0002"
+
+
+def test_content_that_would_not_print_is_listed_instead_of_rendered(
+    client: Client, editor: User, rendered: list[SignColumns]
+) -> None:
+    response = client.post("/machines/M0001/sign.pdf", form_data(saved(), main_text="*open"))
+    assert response.status_code == 422
+    assert "Main text" in response.content.decode()
+    assert rendered == []
+
+
+@pytest.mark.parametrize(
+    ("problem", "advice"),
+    [
+        (Problem(ProblemKind.OVERFLOW, "Page 1: text cut off"), ""),
+        (Problem(ProblemKind.FONT, "Font not available: Arial"), "Install missing fonts"),
+    ],
+)
+@pytest.mark.usefixtures("template_set")
+def test_a_sign_that_fails_its_checks_says_why(
+    client: Client,
+    editor: User,
+    monkeypatch: pytest.MonkeyPatch,
+    problem: Problem,
+    advice: str,
+) -> None:
+    failing_preview(monkeypatch, TemplateCheckError([problem]))
+    response = client.post("/machines/M0001/sign.pdf", form_data(saved()))
+    assert response.status_code == 422
+    assert problem.message in response.content.decode()
+    assert advice in response.content.decode()
+
+
+@pytest.mark.usefixtures("template_set")
+def test_a_failure_the_editor_cannot_fix_is_logged_not_shown(
+    client: Client,
+    editor: User,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    failing_preview(monkeypatch, RenderError("Scribus failed at /srv/templates/sign.sla"))
+    response = client.post("/machines/M0001/sign.pdf", form_data(saved()))
+    assert response.status_code == 500
+    assert "/srv/templates" not in response.content.decode()
+    assert "Scribus failed" in caplog.text
+
+
+def test_an_odd_asset_id_gets_a_plain_file_name(
+    client: Client, editor: User, rendered: list[SignColumns]
+) -> None:
+    response = client.post('/machines/M"1;x/sign.pdf', form_data(None))
+    assert response["Content-Disposition"] == 'inline; filename="sign.pdf"'
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures("template_set")
+def test_the_pdf_preview_is_the_sign_scribus_renders(client: Client, editor: User) -> None:
+    sign = saved(manufacturer="Bally", address="Chicago", month="Jan", year="1932")
+    response = client.post(
+        "/machines/M0001/sign.pdf", form_data(sign, produced="50,000", ownership="Museum")
+    )
+    assert response.status_code == 200, response.content.decode(errors="replace")
+    text = PdfReader(io.BytesIO(response.content)).pages[0].extract_text()
+    assert "Ballyhoo" in text
+    assert "50,000" in text
+
+
+def test_the_edit_page_offers_a_pdf_preview_only_with_a_template(
+    client: Client, editor: User, settings: Settings
+) -> None:
+    saved()
+    assert "Preview PDF" not in client.get("/machines/M0001/").content.decode()
+    settings.SIGNS_MACHINE_TEMPLATE = str(TEMPLATE)
+    assert "Preview PDF" in client.get("/machines/M0001/").content.decode()
+
+
+def test_without_a_template_the_pdf_preview_says_it_is_not_set_up(
+    client: Client, editor: User
+) -> None:
+    response = client.post("/machines/M0001/sign.pdf", form_data(saved()))
+    assert response.status_code == 503
+    assert "SIGNS_MACHINE_TEMPLATE" in response.content.decode()
 
 
 # ---- History ----
