@@ -173,12 +173,12 @@ Without FlipFix's OAuth settings in development, `/login/` goes to a development
 
 What a person may do in Signs is a FlipFix `AppCapability` for the Signs application:
 
-| Capability      | Allows                                    | Granted to             |
-| --------------- | ----------------------------------------- | ---------------------- |
-| `edit_signs`    | Editing machine sign content              | The sign editors group |
-| `manage_assets` | Uploading and deleting templates and such | William                |
-| `print_passes`  | Printing passes (not yet a page)          | William                |
-| `fill_crt61`    | Filling CRT-61 (not yet a page)           | William                |
+| Capability      | Allows                                     | Granted to             |
+| --------------- | ------------------------------------------ | ---------------------- |
+| `edit_signs`    | Editing machine sign content               | The sign editors group |
+| `manage_assets` | Managing uploaded files, such as templates | William                |
+| `print_passes`  | Printing passes (not yet a page)           | William                |
+| `fill_crt61`    | Filling CRT-61 (not yet a page)            | William                |
 
 Every route is declared with `path()` from `signs/web/routing.py`, which requires an `access`:
 
@@ -199,19 +199,20 @@ Every route is declared with `path()` from `signs/web/routing.py`, which require
 - **Content that wouldn't print can't be saved.** The form checks with `sign_text_problems()` from `sign_text.py`, the rules filling a template uses, and marks the field to fix. The preview runs the same parser on the server, so there's no second copy in JavaScript.
 - **Every save is a revision.** `save_sign()` in `editing.py` is the only way content changes. It saves a `SignRevision` holding every column, who saved it and an optional note. The history page shows what each revision changed, and restoring one loads it into the form, so it's checked and saved as a new revision. A save that changes nothing makes no revision.
 - **Edits can't overwrite each other unknowingly.** The form carries the version it started from, and `save_sign()` locks the row and refuses a save from an older version. The page then shows what the other editor changed, and saving again overwrites it deliberately.
-- **The PDF preview is the sign as it would print.** Once the template named by `SIGNS_MACHINE_TEMPLATE_ASSET` is uploaded, the edit page's Preview PDF button posts the form, saved or not, to `sign.pdf`, which opens in a new tab. The view checks the form, copies the template's folder out of storage, then calls `preview_sign()` in `machine_signs.py`, which fills the template and renders it with the same checks as `render-machines`. If anything would spoil the sign, such as text cut off, a missing font or a missing image, the tab lists the problems instead of showing a PDF. A failure the editor can't fix, such as Scribus failing, is logged and the tab says only that. Each preview holds a web worker while Scribus runs. Without the template, the page offers no PDF preview.
+- **The PDF preview is the sign as it would print.** Once the template named by `SIGNS_MACHINE_TEMPLATE_ASSET` is uploaded on the Files page, the edit page's Preview PDF button posts the form, saved or not, to `sign.pdf`, which opens in a new tab. The view checks the form, copies the template's folder out of storage, then calls `preview_sign()` in `machine_signs.py`, which fills the template and renders it with the same checks as `render-machines`. If anything would spoil the sign, such as text cut off, a missing font or a missing image, the tab lists the problems instead of showing a PDF. A failure the editor can't fix, such as Scribus failing, is logged and the tab says only that. Each preview holds a web worker while Scribus runs. Without the template, the page offers no PDF preview. The CLI doesn't use uploaded files: its `SIGNS_MACHINE_TEMPLATE` is a path on your computer.
 - **FlipFix's machine list is cached for a minute.** If FlipFix can't be reached, the list still shows every sign that has content, and existing signs can still be edited. A sign can only be started for a machine FlipFix knows, so starting one waits for FlipFix.
 
 `manage.py import_machines data/machines.csv` imports the CSV as each sign's first revision, in one transaction. It locks the signs it imports, so an edit on the web can't slip in, and refuses signs that already have content unless given `--replace`, and refuses columns the app has no field for, rather than lose them. Content that wouldn't print is imported and listed.
 
 ### Files
 
-`signs.web.assets` keeps files the public repo can't hold, such as templates and their images, for people with `manage_assets`. Its Files page lists them by folder, and uploads, downloads and deletes them.
+`signs.web.assets` keeps files the public repo can't hold, such as templates and their images. Its Files page, at `/assets/`, lists them by folder, and uploads, downloads and deletes them, for people with `manage_assets`.
 
-- **Postgres keeps the record; storage keeps the bytes.** An `Asset` has the path pages and settings name it by, its size, SHA-256, and who uploaded it when. The bytes go to Django's default storage as `assets/<sha256>.<ext>`, so the same content is kept once, and replacing a file never overwrites bytes another path still uses. Bytes are deleted once no path uses them. Development keeps them in `data/media/`, which git ignores, and tests in memory. Images can be megabytes, which would bloat database backups and copies.
+- **The database keeps the record; storage keeps the bytes.** An `Asset` has the path pages and settings name it by, its size, SHA-256, and who uploaded it when. Its bytes go to Django's default storage under a random name of their own, never shared with another file, so replacing or deleting one file can't take bytes another still uses. Images can be megabytes, which would bloat database backups and copies. Development keeps the bytes in `data/media/`, which git ignores, and tests in memory. Production keeps them on the container's disk for now, so they don't survive a deploy until the bucket arrives.
 - **Nothing serves files without a check.** There's no `MEDIA_URL`: downloads go through a view that requires `manage_assets`, and rendering reads storage directly.
-- **Paths can't lead anywhere else.** Each folder and name starts with a letter or digit and holds only letters, digits, spaces, dots, dashes and underscores, so no `..` or hidden file gets in. Uploads are at most 50 MB each.
-- **A template takes its folder with it.** A Scribus template links images by paths relative to itself, so `copy_with_folder()` copies the template's folder and everything below it into a temporary directory to render from.
+- **Paths can't lead anywhere else.** Each folder and file name starts with a letter or digit, so no `..` or hidden file gets in, and a file and a folder can't share a name. The model validates paths too, and copying out refuses anything that would land outside its folder.
+- **Uploads are all or nothing.** If one of several files can't be kept, none are.
+- **A template takes its folder with it.** A Scribus template links images by paths relative to itself, so `copy_with_folder()` copies the template's folder and everything below it into a temporary directory to render from. Keep each template in a folder of its own: one at the top would take every file with it.
 
 ### Deployment
 

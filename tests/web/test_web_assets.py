@@ -11,7 +11,13 @@ from pytest_django.fixtures import DjangoCaptureOnCommitCallbacks
 from signs.web.accounts.models import User
 from signs.web.assets import storing
 from signs.web.assets.models import Asset, path_problem
-from signs.web.assets.storing import AssetError, copy_with_folder, delete_asset, save_asset
+from signs.web.assets.storing import (
+    AssetError,
+    copy_with_folder,
+    delete_asset,
+    save_asset,
+    save_assets,
+)
 from signs.web.routing import Capability
 
 SignIn = Callable[..., User]
@@ -77,18 +83,43 @@ def test_replacing_a_file_keeps_its_path_and_drops_the_old_content(
     assert not default_storage.exists(old)
 
 
-def test_the_same_content_at_two_paths_is_stored_once_and_outlives_either(
+def test_files_with_the_same_content_keep_their_own_bytes(
     django_capture_on_commit_callbacks: DjangoCaptureOnCommitCallbacks,
 ) -> None:
     first = stored("a/logo.png")
     second = stored("b/logo.png")
-    assert first.stored_name == second.stored_name
+    assert first.stored_name != second.stored_name
+    assert first.sha256 == second.sha256
     with django_capture_on_commit_callbacks(execute=True):
         delete_asset("a/logo.png")
     assert read(Asset.objects.get()) == b"logo"
 
 
-def test_deleting_the_last_use_removes_the_content(
+def test_a_long_extension_still_fits_its_stored_name() -> None:
+    asset = stored(f"logo.{'x' * 200}")
+    column = Asset._meta.get_field("file").max_length
+    assert column is not None
+    assert len(asset.stored_name) <= column
+    assert read(asset) == b"logo"
+
+
+@pytest.mark.parametrize(("first", "second"), [("a", "a/b.png"), ("a/b.png", "a")])
+def test_a_file_and_a_folder_cannot_share_a_name(first: str, second: str) -> None:
+    stored(first)
+    with pytest.raises(AssetError, match="name"):
+        stored(second)
+    assert [asset.path for asset in Asset.objects.all()] == [first]
+
+
+def test_several_uploads_are_kept_together_or_not_at_all() -> None:
+    stored("a")
+    uploads = [("one.png", ContentFile(b"1", name="one.png")), ("a/two.png", ContentFile(b"2"))]
+    with pytest.raises(AssetError):
+        save_assets(uploads, uploaded_by=None)
+    assert [asset.path for asset in Asset.objects.all()] == ["a"]
+
+
+def test_deleting_a_file_removes_its_bytes(
     django_capture_on_commit_callbacks: DjangoCaptureOnCommitCallbacks,
 ) -> None:
     name = stored("logo.png").stored_name
@@ -111,6 +142,7 @@ def test_a_template_is_copied_out_with_everything_beside_and_below_it(tmp_path: 
     stored("machine-signs/sign.sla", b"<sla/>")
     stored("machine-signs/images/logo.png")
     stored("other/sign.sla", b"other")
+    stored("Machine-signs/stray.png")
     template = copy_with_folder("machine-signs/sign.sla", tmp_path)
     assert template == tmp_path / "sign.sla"
     assert template.read_bytes() == b"<sla/>"
@@ -119,6 +151,12 @@ def test_a_template_is_copied_out_with_everything_beside_and_below_it(tmp_path: 
 
 
 # ---- Pages ----
+
+
+def test_a_file_missing_from_storage_is_reported(tmp_path: Path) -> None:
+    default_storage.delete(stored("machine-signs/sign.sla").stored_name)
+    with pytest.raises(AssetError, match="Couldn't read machine-signs/sign.sla"):
+        copy_with_folder("machine-signs/sign.sla", tmp_path)
 
 
 def test_files_need_the_manage_assets_capability(client: Client, sign_in: SignIn) -> None:
@@ -159,6 +197,23 @@ def test_an_upload_that_would_not_store_is_refused_with_the_reason(
     assert response.status_code == 400
     assert "letters" in response.content.decode()
     assert not Asset.objects.exists()
+
+
+def test_an_upload_that_clashes_with_a_file_is_refused_and_keeps_nothing(
+    client: Client, manager: User
+) -> None:
+    stored("a")
+    files = [ContentFile(b"1", name="one.png"), ContentFile(b"2", name="two.png")]
+    response = client.post("/assets/upload/", {"folder": "a", "file": files})
+    assert response.status_code == 400
+    assert "name of one of its folders" in response.content.decode()
+    assert [asset.path for asset in Asset.objects.all()] == ["a"]
+
+
+def test_uploading_a_file_again_through_the_page_replaces_it(client: Client, manager: User) -> None:
+    stored("logo.png", b"old")
+    client.post("/assets/upload/", {"folder": "", "file": [ContentFile(b"new", name="logo.png")]})
+    assert read(Asset.objects.get()) == b"new"
 
 
 def test_a_file_downloads_under_its_own_name(client: Client, manager: User) -> None:

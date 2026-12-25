@@ -18,7 +18,7 @@ class MultipleFileField(forms.FileField):
 
     def clean(self, data: Any, initial: Any = None) -> list[UploadedFile[bytes]]:
         files = data if isinstance(data, list | tuple) else [data]
-        return [super(MultipleFileField, self).clean(file, initial) for file in files]
+        return [super().clean(file, initial) for file in files]
 
 
 class UploadForm(forms.Form):
@@ -45,7 +45,7 @@ class UploadForm(forms.Form):
         return cleaned
 
     def uploads(self) -> list[tuple[str, UploadedFile[bytes]]]:
-        """Each file with the path it will be kept at."""
+        """Each file with the path it will be kept at, once the form is valid."""
         folder = self.cleaned_data.get("folder")
         if folder is None:
             return []

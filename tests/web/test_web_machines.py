@@ -6,6 +6,7 @@ import httpx
 import pytest
 from django.core.cache import cache
 from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.core.management import CommandError, call_command
 from django.test import Client
 from pypdf import PdfReader
@@ -17,6 +18,7 @@ from signs.machines import SignContent as SignColumns
 from signs.problems import MachineDataError, Problem, ProblemKind, RenderError, TemplateCheckError
 from signs.sla_fill import fill_template
 from signs.web.accounts.models import User
+from signs.web.assets.models import Asset
 from signs.web.assets.storing import save_asset
 from signs.web.machines import importing, listing, views
 from signs.web.machines.editing import EditConflictError, save_sign
@@ -28,7 +30,8 @@ REPO = Path(__file__).parents[2]
 MACHINE_DATA = REPO / "data" / "machines.csv"
 TEMPLATE = REPO / "tests" / "fixtures" / "machine-sign.sla"
 LOGO = TEMPLATE.with_name("TheFlip_logo_large_turquoise.png")
-TEMPLATE_ASSET = f"machine-signs/{TEMPLATE.name}"
+TEMPLATE_FOLDER = "machine-signs"
+TEMPLATE_ASSET = f"{TEMPLATE_FOLDER}/{TEMPLATE.name}"
 BALLYHOO = Machine("M0001", "Ballyhoo", "Museum")
 CAROM = Machine("M0002", "Carom", "Storage")
 LOST = Machine("M0003", "Lost", "Basement")
@@ -63,7 +66,7 @@ def template_set(settings: Settings) -> None:
 def upload_template() -> None:
     for fixture in (TEMPLATE, LOGO):
         file = ContentFile(fixture.read_bytes(), name=fixture.name)
-        save_asset(f"machine-signs/{fixture.name}", file, uploaded_by=None)
+        save_asset(f"{TEMPLATE_FOLDER}/{fixture.name}", file, uploaded_by=None)
 
 
 @pytest.fixture
@@ -481,6 +484,16 @@ def test_a_failure_the_editor_cannot_fix_is_logged_not_shown(
     assert response.status_code == 500
     assert "/srv/templates" not in response.content.decode()
     assert "Scribus failed" in caplog.text
+
+
+@pytest.mark.usefixtures("template_set")
+def test_a_template_missing_from_storage_is_logged_not_shown(
+    client: Client, editor: User, caplog: pytest.LogCaptureFixture
+) -> None:
+    default_storage.delete(Asset.objects.get(path=TEMPLATE_ASSET).stored_name)
+    response = client.post("/machines/M0001/sign.pdf", form_data(saved()))
+    assert response.status_code == 500
+    assert "Couldn't read" in caplog.text
 
 
 def test_an_odd_asset_id_gets_a_plain_file_name(

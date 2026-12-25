@@ -2,6 +2,8 @@
 
 import hashlib
 import shutil
+import uuid
+from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
 
 from django.core.files import File
@@ -9,13 +11,17 @@ from django.core.files.storage import default_storage
 from django.db import transaction
 
 from signs.web.accounts.models import User
-from signs.web.assets.models import Asset, path_problem
+from signs.web.assets.models import Asset, folder_of, path_problem
 
-MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_UPLOAD_MB = 50
+MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
+# A stored name keeps a short extension, so storage and downloads know the type,
+# and drops a long one, so the name always fits its column.
+MAX_STORED_SUFFIX = 10
 
 
 class AssetError(Exception):
-    """A file that can't be kept as asked, with a reason to show the person."""
+    """A file that can't be kept or read as asked, with a reason to show the person."""
 
 
 def check_upload(path: str, size: int) -> None:
@@ -24,7 +30,19 @@ def check_upload(path: str, size: int) -> None:
     if problem:
         raise AssetError(f"{path}: {problem}")
     if size > MAX_UPLOAD_BYTES:
-        raise AssetError(f"{path} is bigger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB")
+        raise AssetError(f"{path} is bigger than {MAX_UPLOAD_MB} MB")
+
+
+def check_no_clash(path: str) -> None:
+    """Raise AssetError if a file and a folder would share this name.
+
+    `a` and `a/b` can't both exist: a folder copied out for rendering couldn't hold both.
+    """
+    ancestors = [str(folder) for folder in PurePosixPath(path).parents if str(folder) != "."]
+    if Asset.objects.filter(path__in=ancestors).exists():
+        raise AssetError(f"{path}: a file already has the name of one of its folders")
+    if under(path):
+        raise AssetError(f"{path}: a folder already has that name")
 
 
 def checksum(file: File[bytes]) -> str:
@@ -35,18 +53,28 @@ def checksum(file: File[bytes]) -> str:
     return digest.hexdigest()
 
 
+def stored_name(path: str) -> str:
+    """A name no other upload has, so bytes are never shared or overwritten."""
+    suffix = PurePosixPath(path).suffix.lower()
+    kept = suffix if len(suffix) <= MAX_STORED_SUFFIX else ""
+    return f"assets/{uuid.uuid4().hex}{kept}"
+
+
 @transaction.atomic
 def save_asset(path: str, file: File[bytes], *, uploaded_by: User | None) -> Asset:
-    """Keep a file at this path, replacing whatever was there."""
+    """Keep a file at this path, replacing whatever was there.
+
+    Each upload's bytes are its own, so deleting or replacing one file can't take
+    bytes another still uses. If the database work fails, the new bytes are left
+    unused in storage, which costs space but loses nothing.
+    """
+    # The form checks too; this keeps every caller, such as a shell, as careful.
     check_upload(path, file.size or 0)
-    sha256 = checksum(file)
-    name = f"assets/{sha256}{PurePosixPath(path).suffix.lower()}"
-    if not default_storage.exists(name):
-        # If the database work below fails, these bytes stay unreferenced; a later
-        # upload of the same content reuses them.
-        name = default_storage.save(name, file)
     previous = Asset.objects.select_for_update().filter(path=path).first()
-    replaced = previous.stored_name if previous else None
+    if previous is None:
+        check_no_clash(path)
+    sha256 = checksum(file)
+    name = default_storage.save(stored_name(path), file)
     asset, _ = Asset.objects.update_or_create(
         path=path,
         defaults={
@@ -56,37 +84,56 @@ def save_asset(path: str, file: File[bytes], *, uploaded_by: User | None) -> Ass
             "uploaded_by": uploaded_by,
         },
     )
-    if replaced and replaced != name:
-        transaction.on_commit(lambda: discard_if_unused(replaced))
+    if previous is not None:
+        discard_on_commit(previous.stored_name)
     return asset
+
+
+def save_assets(
+    uploads: Iterable[tuple[str, File[bytes]]], *, uploaded_by: User | None
+) -> list[Asset]:
+    """Keep several files, or none of them if any can't be kept."""
+    with transaction.atomic():
+        return [save_asset(path, file, uploaded_by=uploaded_by) for path, file in uploads]
 
 
 @transaction.atomic
 def delete_asset(path: str) -> None:
-    """Delete the file at this path, and its bytes once no path uses them."""
+    """Delete the file at this path, raising Asset.DoesNotExist if there's none."""
     asset = Asset.objects.select_for_update().get(path=path)
-    name = asset.stored_name
     asset.delete()
-    transaction.on_commit(lambda: discard_if_unused(name))
+    discard_on_commit(asset.stored_name)
 
 
-def discard_if_unused(name: str) -> None:
-    if not Asset.objects.filter(file=name).exists():
-        default_storage.delete(name)
+def discard_on_commit(name: str) -> None:
+    """Delete these bytes once nothing can roll back to needing them."""
+    transaction.on_commit(lambda: default_storage.delete(name))
+
+
+def under(path: str) -> list[Asset]:
+    """The files inside the folder named `path`, matched by exact case on any database."""
+    prefix = f"{path}/"
+    return [a for a in Asset.objects.filter(path__startswith=prefix) if a.path.startswith(prefix)]
 
 
 def copy_with_folder(path: str, dest: Path) -> Path:
     """Copy the file at `path`, and everything in its folder and below, into `dest`.
 
     A template links its images by paths relative to itself, so they must sit
-    around it as they did when it was uploaded. Returns where the file itself went.
+    around it as they did when it was uploaded. A file at the top has the whole
+    store as its folder, so keep templates in folders of their own. Returns where
+    the file itself went.
     """
-    folder = Asset(path=path).folder
-    inside = Asset.objects.filter(path__startswith=f"{folder}/") if folder else Asset.objects
-    for asset in inside.all():
+    folder = folder_of(path)
+    for asset in under(folder) if folder else Asset.objects.all():
         relative = PurePosixPath(asset.path).relative_to(folder) if folder else asset.path
-        target = dest / relative
+        target = (dest / relative).resolve()
+        if not target.is_relative_to(dest.resolve()):
+            raise AssetError(f"{asset.path} would be copied outside its folder")
         target.parent.mkdir(parents=True, exist_ok=True)
-        with default_storage.open(asset.stored_name, "rb") as source, target.open("wb") as copy:
-            shutil.copyfileobj(source, copy)
+        try:
+            with default_storage.open(asset.stored_name, "rb") as source, target.open("wb") as copy:
+                shutil.copyfileobj(source, copy)
+        except OSError as error:
+            raise AssetError(f"Couldn't read {asset.path} from storage: {error}") from error
     return dest / PurePosixPath(path).name

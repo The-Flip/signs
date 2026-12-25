@@ -8,11 +8,8 @@
 
   {% if form.errors %}
     <div class="notice notice--bad" role="alert">
-      <p>Nothing was uploaded. Fix these first:</p>
-      <ul>
-        {% for field in form %}{% for error in field.errors %}<li>{{ error }}</li>{% endfor %}{% endfor %}
-        {% for error in form.non_field_errors %}<li>{{ error }}</li>{% endfor %}
-      </ul>
+      <p>Nothing was uploaded. Fix what's marked below, then upload again.</p>
+      {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
     </div>
   {% endif %}
 

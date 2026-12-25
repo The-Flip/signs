@@ -5,6 +5,7 @@ from pathlib import PurePosixPath
 from typing import ClassVar
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
@@ -27,15 +28,25 @@ def path_problem(path: str) -> str | None:
     return None
 
 
+def validate_path(path: str) -> None:
+    problem = path_problem(path)
+    if problem:
+        raise ValidationError(problem)
+
+
+def folder_of(path: str) -> str:
+    """The folder a path is in, or "" at the top."""
+    parent = str(PurePosixPath(path).parent)
+    return "" if parent == "." else parent
+
+
 class Asset(models.Model):
     """One file, at the path pages and settings name it by.
 
-    The bytes live in Django's default storage under a name made from their
-    checksum, so the same content is kept once, and replacing a file never
-    overwrites bytes another path still uses.
+    The bytes live in Django's default storage, under a name of their own.
     """
 
-    path = models.CharField(max_length=MAX_PATH, unique=True)
+    path = models.CharField(max_length=MAX_PATH, unique=True, validators=[validate_path])
     file = models.FileField(max_length=100)
     size = models.PositiveBigIntegerField()
     sha256 = models.CharField(max_length=64)
@@ -52,9 +63,7 @@ class Asset(models.Model):
 
     @property
     def folder(self) -> str:
-        """The folder the file is in, or "" at the top."""
-        parent = str(PurePosixPath(self.path).parent)
-        return "" if parent == "." else parent
+        return folder_of(self.path)
 
     @property
     def name(self) -> str:

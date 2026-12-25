@@ -20,7 +20,7 @@ from signs.render import describe_problems
 from signs.sign_text import parse_markdown
 from signs.web.accounts.session import signed_in_user
 from signs.web.assets.models import Asset
-from signs.web.assets.storing import copy_with_folder
+from signs.web.assets.storing import AssetError, copy_with_folder
 from signs.web.machines.editing import EditConflictError, save_sign
 from signs.web.machines.forms import SignForm
 from signs.web.machines.listing import find_machine, machine_list, why_not_ready
@@ -102,7 +102,7 @@ def edit(request: HttpRequest, asset_id: str) -> HttpResponseBase:
         "conflict": conflict,
         "restoring": restoring,
         "preview": preview_context(str(form["main_text"].value() or "")),
-        "can_preview_pdf": machine_template() is not None,
+        "can_preview_pdf": machine_template_asset() is not None,
     }
     return render(request, "machines/edit.html", context)
 
@@ -154,27 +154,27 @@ def sign_pdf(request: HttpRequest, asset_id: str) -> HttpResponse:
     Unlike editing, this doesn't ask FlipFix whether the machine exists: a preview
     saves nothing, so there's nothing to protect.
     """
-    template = machine_template()
-    if template is None:
+    template_asset = machine_template_asset()
+    if template_asset is None:
         return render(request, "machines/pdf_unavailable.html", status=503)
     form = SignForm(request.POST)
     if not form.is_valid():
         return pdf_failed(request, asset_id, form_problems(form))
     try:
         with TemporaryDirectory(prefix="signs-template-") as work:
-            filled = copy_with_folder(template.path, Path(work))
-            pdf = preview_sign(sign_columns(asset_id, form.sign_values()), filled)
+            template = copy_with_folder(template_asset.path, Path(work))
+            pdf = preview_sign(sign_columns(asset_id, form.sign_values()), template)
     except TemplateCheckError as error:
         return pdf_failed(request, asset_id, describe_problems(error.problems))
-    except RenderError:
-        # Nothing the editor can fix, such as a missing template or Scribus failing.
+    except RenderError, AssetError:
+        # Nothing the editor can fix, such as Scribus failing or a file missing from storage.
         logger.exception("Could not preview the sign for %s", asset_id)
         context = {"asset_id": asset_id}
         return render(request, "machines/pdf_error.html", context, status=500)
     return pdf_response(pdf, asset_id)
 
 
-def machine_template() -> Asset | None:
+def machine_template_asset() -> Asset | None:
     """The uploaded Scribus template PDF previews fill, or None if there's none."""
     configured = settings.SIGNS_MACHINE_TEMPLATE_ASSET
     return Asset.objects.filter(path=configured).first() if configured else None
