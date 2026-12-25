@@ -179,10 +179,6 @@ def copy_with_folder(path: str, dest: Path) -> Path:
     folder = folder_of(path)
     deadline = monotonic() + COPY_BUDGET_SECONDS
     for asset in under(folder) if folder else Asset.objects.all():
-        if monotonic() > deadline:
-            raise AssetError(
-                f"Copying {path}'s folder from storage took over {COPY_BUDGET_SECONDS} seconds"
-            )
         relative = PurePosixPath(asset.path).relative_to(folder) if folder else asset.path
         target = (dest / relative).resolve()
         if not target.is_relative_to(dest.resolve()):
@@ -193,4 +189,9 @@ def copy_with_folder(path: str, dest: Path) -> Path:
                 shutil.copyfileobj(source, copy)
         except STORAGE_ERRORS as error:
             raise AssetError(f"Couldn't read {asset.path} from storage: {error}") from error
+        # After each file, the last included, so rendering starts only within budget.
+        if monotonic() > deadline:
+            raise AssetError(
+                f"Copying {path}'s folder from storage took over {COPY_BUDGET_SECONDS} seconds"
+            )
     return dest / PurePosixPath(path).name

@@ -321,14 +321,22 @@ def test_a_delete_when_storage_is_down_still_deletes_the_record(
 class UnfetchedStream(io.BytesIO):
     """A bucket file's bytes, which S3 fetches only when the file is first used."""
 
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self.error = error
+
     @property
     def closed(self) -> bool:
-        raise ClientError({"Error": {"Code": "503", "Message": "Slow Down"}}, "GetObject")
+        raise self.error
 
 
 class FailsAfterOpening(InMemoryStorage):
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self.error = error
+
     def _open(self, name: str, mode: str = "rb") -> File[bytes]:
-        return File(UnfetchedStream(), name)
+        return File(UnfetchedStream(self.error), name)
 
 
 class RetriesRunOut(InMemoryStorage):
@@ -346,10 +354,18 @@ def use_storage(monkeypatch: pytest.MonkeyPatch, storage: InMemoryStorage) -> No
     monkeypatch.setattr(views, "default_storage", storage)
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        ClientError({"Error": {"Code": "503", "Message": "Slow Down"}}, "GetObject"),
+        RetriesExceededError(ReadTimeoutError(endpoint_url="https://storage.example.org")),
+    ],
+    ids=["refused", "retries-exhausted"],
+)
 def test_a_download_whose_bytes_fail_after_opening_says_so(
-    client: Client, manager: User, monkeypatch: pytest.MonkeyPatch
+    client: Client, manager: User, monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> None:
-    use_storage(monkeypatch, FailsAfterOpening())
+    use_storage(monkeypatch, FailsAfterOpening(error))
     Asset.objects.create(path="logo.png", file="assets/logo.png", size=4, sha256="")
     assert client.get("/assets/files/logo.png").status_code == 503
 
@@ -363,13 +379,19 @@ def test_copying_out_when_downloads_keep_failing_is_reported(
         copy_with_folder("kit/sign.sla", tmp_path)
 
 
-def test_copying_out_stops_once_it_takes_too_long(
+def test_copying_out_stops_when_its_last_file_runs_over(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    now = [0.0]
+
+    class SlowStorage(InMemoryStorage):
+        def open(self, name: str, mode: str = "rb") -> File[bytes]:
+            now[0] += storing.COPY_BUDGET_SECONDS + 1
+            return super().open(name, mode)
+
+    use_storage(monkeypatch, SlowStorage())
+    monkeypatch.setattr(storing, "monotonic", lambda: now[0])
     stored("kit/sign.sla")
-    stored("kit/logo.png")
-    clock = iter([0.0, 0.0, storing.COPY_BUDGET_SECONDS + 1])
-    monkeypatch.setattr(storing, "monotonic", lambda: next(clock))
     with pytest.raises(AssetError, match="took over"):
         copy_with_folder("kit/sign.sla", tmp_path)
 
