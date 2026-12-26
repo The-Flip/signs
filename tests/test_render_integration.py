@@ -16,6 +16,7 @@ from signs.passes import PassOrder, print_passes
 from signs.problems import RenderError, TemplateCheckError
 from signs.render import render
 from signs.tools import run_tool
+from tests.counters import MemoryCounter
 
 pytestmark = pytest.mark.integration
 
@@ -228,8 +229,7 @@ def test_no_pdf_when_every_sign_fails(tmp_path: Path) -> None:
 
 def test_passes_print_with_every_serial_on_ticket_and_stub(tmp_path: Path) -> None:
     output = tmp_path / "passes.pdf"
-    counter = tmp_path / "passes.toml"
-    counter.write_text("next_serial = 101\n")
+    counter = MemoryCounter(101)
 
     print_passes(PASS, output, PassOrder(2, "Front desk"), counter, PRINTED_AT)
 
@@ -243,8 +243,7 @@ def test_passes_print_with_every_serial_on_ticket_and_stub(tmp_path: Path) -> No
 
 def test_pass_that_strays_onto_the_next_ticket_is_refused(tmp_path: Path) -> None:
     template = edited_copy(PASS, tmp_path, 'width="180"', 'width="300"')
-    counter = tmp_path / "passes.toml"
-    counter.write_text("next_serial = 1\n")
+    counter = MemoryCounter(1)
 
     with pytest.raises(TemplateCheckError) as error:
         print_passes(

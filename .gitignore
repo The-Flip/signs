@@ -32,9 +32,8 @@ htmlcov/
 # Rendered signs
 /*.pdf
 
-# The pass serial counter stays on the computer that prints passes
+# The CLI's old pass serial counter, kept locally as a backup once imported
 /data/passes.toml
-/data/passes.toml.lock
 
 # Claude Code's local settings
 settings.local.json

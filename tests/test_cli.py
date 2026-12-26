@@ -1,5 +1,3 @@
-import getpass
-from datetime import UTC, date, datetime
 from importlib.metadata import version
 from pathlib import Path
 
@@ -13,9 +11,6 @@ from signs.content_api import URL_VARIABLE
 from signs.flipfix import KEY_VARIABLE, Machine
 from signs.machine_signs import SignRun
 from signs.machines import IncompleteMachine
-from signs.passes import PassOrder
-from signs.problems import Problem, ProblemKind, TemplateCheckError
-from signs.serials import PassRun
 
 runner = CliRunner()
 CONTENT = {"M0001": {"asset_id": "M0001", "MainText": "Written"}}
@@ -200,118 +195,8 @@ def test_crt_61_refuses_unfinished_purchaser_details(tmp_path: Path, signature: 
     assert "email is not filled in" in result.stderr
 
 
-PASS_TEMPLATE = Path(__file__).parent / "fixtures" / "pass.svg"
-
-
-def test_passes_refuses_a_bad_counter_and_writes_nothing(tmp_path: Path) -> None:
-    output = tmp_path / "passes.pdf"
-    counter = tmp_path / "passes.toml"
-    counter.write_text("next_serial = -5\n")
-
-    result = runner.invoke(
-        app,
-        ["passes", "--sheets", "1", "--template", str(PASS_TEMPLATE), "--counter", str(counter)]
-        + ["-o", str(output)],
-    )
-
-    assert result.exit_code == 1
-    assert "needs next_serial set to a whole number" in result.stderr
-    assert not output.exists()
-
-
-def test_passes_reads_the_counter_named_in_the_environment(tmp_path: Path) -> None:
-    counter = tmp_path / "passes.toml"
-    counter.write_text("next_serial = -5\n")
-
-    result = runner.invoke(
-        app,
-        ["passes", "--sheets", "1", "--template", str(PASS_TEMPLATE)],
-        env={"SIGNS_PASS_COUNTER": str(counter)},
-    )
-
-    assert result.exit_code == 1
-    assert f"{counter} needs next_serial" in result.stderr
-
-
-def test_passes_needs_at_least_one_sheet() -> None:
-    result = runner.invoke(app, ["passes", "--sheets", "0", "--template", str(PASS_TEMPLATE)])
+def test_passes_print_from_the_web_app_now() -> None:
+    result = runner.invoke(app, ["passes"])
 
     assert result.exit_code == 2
-
-
-def test_passes_lists_template_problems_and_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def refuse(*_: object) -> None:
-        raise TemplateCheckError([Problem(ProblemKind.FONT, "Font not available: Courier")])
-
-    monkeypatch.setattr(cli, "print_passes", refuse)
-
-    result = runner.invoke(app, ["passes", "--sheets", "1", "--template", str(PASS_TEMPLATE)])
-
-    assert result.exit_code == 1
-    assert "Font not available: Courier" in result.stderr
-    assert "put licensed ones in" in result.stderr
-
-
-def test_passes_says_which_serials_it_wrote(monkeypatch: pytest.MonkeyPatch) -> None:
-    run = PassRun(range(9, 17), date(2028, 1, 31), "Front desk", datetime(2027, 1, 15, tzinfo=UTC))
-    monkeypatch.setattr(cli, "print_passes", lambda *_: run)
-
-    result = runner.invoke(app, ["passes", "--sheets", "1", "--template", str(PASS_TEMPLATE)])
-
-    assert result.exit_code == 0
-    assert "Wrote 8 passes, 000009 to 000016, good until 01/31/2028, to passes.pdf" in result.stdout
-
-
-def ordered(monkeypatch: pytest.MonkeyPatch, *options: str) -> PassOrder:
-    """Run `signs passes` with these options, returning the order it would print."""
-    orders = []
-
-    def print_passes(template: Path, dest: Path, order: PassOrder, *_: object) -> PassRun:
-        orders.append(order)
-        return PassRun(range(1, 9), date(2028, 1, 31), order.recipient, datetime.now(UTC))
-
-    monkeypatch.setattr(cli, "print_passes", print_passes)
-    result = runner.invoke(
-        app, ["passes", "--sheets", "1", "--template", str(PASS_TEMPLATE), *options]
-    )
-    assert result.exit_code == 0, result.output
-    return orders[0]
-
-
-def test_passes_order_has_who_its_for_a_message_and_expiry(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    order = ordered(
-        monkeypatch, "--for", "Sponsor", "-m", "Raffle prizes", "--expires", "2027-06-30"
-    )
-
-    assert order == PassOrder(1, "Sponsor", "Raffle prizes", expires=date(2027, 6, 30))
-
-
-def test_passes_are_for_you_unless_you_say(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(getpass, "getuser", lambda: "volunteer")
-
-    assert ordered(monkeypatch) == PassOrder(1, "volunteer")
-
-
-def test_passes_without_a_username_asks_who_theyre_for(monkeypatch: pytest.MonkeyPatch) -> None:
-    def no_user() -> str:
-        raise OSError("No username set in the environment")
-
-    monkeypatch.setattr(getpass, "getuser", no_user)
-
-    result = runner.invoke(app, ["passes", "--sheets", "1", "--template", str(PASS_TEMPLATE)])
-
-    assert result.exit_code == 1
-    assert "Can't tell who you are, so say who the passes are for with --for" in result.stderr
-
-
-def test_passes_refuses_an_expiry_that_isnt_a_date() -> None:
-    result = runner.invoke(
-        app,
-        ["passes", "--sheets", "1", "--template", str(PASS_TEMPLATE), "--expires", "12/31/2027"],
-    )
-
-    assert result.exit_code == 2
+    assert "No such command 'passes'" in result.output

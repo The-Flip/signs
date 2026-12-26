@@ -2,7 +2,7 @@
 
 Signs manages the printed signs for The Flip museum.
 
-`signs render` turns a template into a PDF, `signs render-machines` merges machine data into a template to print many signs, `signs passes` prints sheets of passes with serials, and `signs crt-61` fills in an official form. Sign editors change what machine signs say in the [web app](#web).
+`signs render` turns a template into a PDF, `signs render-machines` merges machine data into a template to print many signs, and `signs crt-61` fills in an official form. In the [web app](#web), sign editors change what machine signs say, and passes print in sheets with serials.
 
 ## Kinds of Sign
 
@@ -82,7 +82,7 @@ Filling a template (`sla_fill.py`):
 
 ## Passes
 
-`signs passes` prints full sheets of passes into one PDF, each pass with its own serial on both ticket and stub, and an expiry date. Serials are six digits, zero-padded, such as `000117`. They exist so a pass can't be copied unnoticed, so a run never hands out a serial twice. `--first` is the one deliberate exception, for reprinting a jammed sheet.
+`print_passes()` in `passes.py` prints full sheets of passes into one PDF, each pass with its own serial on both ticket and stub, and an expiry date. The web app's [Passes page](#passes-page) is where they print. Serials are six digits, zero-padded, such as `000117`. They exist so a pass can't be copied unnoticed, so a run never hands out a serial twice. A reprint, from a given first serial, is the one deliberate exception, for a jammed sheet.
 
 The template is an Inkscape SVG, not Scribus, whose page is one sheet of stock with a single pass drawn in its top left ticket. `passes.py` copies that pass into every ticket, so the design lives in one place. The stock's grid is a fact about the paper, so it's a `SheetLayout` in code. `AVERY_16431` is 4 × 2 tickets of 2-1/8" × 5-1/2", edge to edge on a letter page.
 
@@ -104,18 +104,19 @@ The template is checked first:
 
 Then each sheet goes through `render()`, so the usual font and image checks apply, and Inkscape measures every pass on it. A pass that runs outside its ticket, onto the next, is refused. It's measured with its real serial, since a serial can be wider than the template's sample. Any failure stops the run, since every sheet comes from the same template.
 
-Passes expire at the end of the same month a year after the run, by the local date, so a run on 7 December 2026 prints `12/31/2027`. The date is zero-padded, `01/31/2028`, so it always takes the room the design left for it. `--expires` overrides it. A reprint takes the date the log shows those serials were last printed with, so a replacement matches the pass it replaces. If the log can't say, because a serial isn't logged or the serials were last printed with different dates, the reprint needs `--expires`. A reprint can only cover serials already handed out, so `--first` can't skip serials or log new passes as reprints. Passes that have already expired are refused.
+Passes expire at the end of the same month a year after the run, by the local date, so a run on 7 December 2026 prints `12/31/2027`. The date is zero-padded, `01/31/2028`, so it always takes the room the design left for it. A date given with the order overrides it. A reprint takes the date the log shows those serials were last printed with, so a replacement matches the pass it replaces. If the log can't say, because a serial isn't logged or the serials were last printed with different dates, the reprint needs a date given. A reprint can only cover serials already handed out, so it can't skip serials or log new passes as reprints. Passes that have already expired are refused.
 
-The serial counter is `data/passes.toml`, or `SIGNS_PASS_COUNTER`, in `serials.py`. It holds `next_serial`, and a `[[runs]]` entry for each run: its first and last serial, expiry date, who it was `for` (by default the person's username), when it was printed, an optional `message`, and whether it was a `reprint`. The counter and log are one file, written in one step, so a run can't reserve serials without logging them, or log them without reserving them. A counter at or behind a logged serial is refused, since it would hand that serial out again. So are keys the program doesn't write, which rewriting the file would lose, along with any comments. A run whose PDF fails to write in step 4 is still logged, since its serials are used. The file is git-ignored: it stays on the computer that prints passes, so back it up. A missing counter stops the run rather than starting again from 1, since it more likely means the wrong folder than the first run. The order of a run keeps serials from repeating:
+A serial counter holds the next serial and a log of each run: its first and last serial, expiry date, who it was for, when it was printed, an optional message, and whether it was a reprint. `serials.py` says what a counter must do, as the `SerialCounter` protocol, and `logged()` works out the ledger after a run, refusing if it changed since the run read it. The web app's counter is in its database. The order of a run keeps serials from repeating:
 
 1. Read the counter, and work out the serials and expiry date. Serials past 999999 are refused.
 2. Render and check every sheet. A failure here uses no serials.
-3. Log the run and advance the counter, unless the file changed since step 1, which means another run may have used the same serials. A lock on `passes.toml.lock` beside it holds off other runs from that check until the write, so two runs finishing at once can't lose one's log entry. `--first` never moves it back.
-4. Write the PDF. A failure or interruption here leaves a harmless gap in the serials. A failure names the serials and the `--first` that prints them. The output folder is checked before step 1, so a mistyped `-o` doesn't get this far.
+3. Log the run and advance the counter in one step, unless the ledger changed since step 1, which means another run may have used the same serials. Other runs are held off from that check until the write. A reprint never moves the counter back.
+4. Write the PDF. A failure or interruption here leaves a harmless gap in the serials, and the failure names the serials to reprint. The output is checked before step 1, so a bad one doesn't get this far.
+
+The CLI kept its counter in `data/passes.toml` until passes moved to the web app. `read_ledger_file()` reads that file once, for `manage.py import_pass_counter`, and refuses keys it doesn't know rather than drop them.
 
 Known limits:
 
-- Two computers with their own counters will hand out the same serials. Print passes from one.
 - The checks can't see where the stock perforates, so artwork straddling the tear between ticket and stub needs a visual look.
 
 ## Forms
@@ -166,7 +167,7 @@ The app has a CLI and a web interface, which share the library. To keep that che
 
 ### Signing in
 
-FlipFix signs people in over OpenID Connect, as it does for Juice, through Authlib's Django client with PKCE. FlipFix's endpoints are written into `accounts/flipfix_oidc.py` rather than discovered. Each sign-in creates or updates a `User` keyed by FlipFix's `sub`, with no usable password, and stores the person's capabilities in their session. Sessions last 30 days, so a capability FlipFix takes away lasts until the person signs in again or the session ends.
+FlipFix signs people in over OpenID Connect, as it does for Juice, through Authlib's Django client with PKCE. FlipFix's endpoints are written into `accounts/flipfix_oidc.py` rather than discovered. Each sign-in creates or updates a `User` keyed by FlipFix's `sub`, with no usable password, and stores the person's capabilities in their session. Sessions last 30 days, so a capability FlipFix takes away lasts until the person signs in again or the session ends, except on routes that ask for a fresh sign-in. The session keeps when the person signed in for those.
 
 Without FlipFix's OAuth settings in development, `/login/` goes to a development sign-in instead, where you pick the capabilities to sign in with. Production can't enable it.
 
@@ -178,17 +179,18 @@ What a person may do in Signs is a FlipFix `AppCapability` for the Signs applica
 | --------------- | ------------------------------------------ | ---------------------- |
 | `edit_signs`    | Editing machine sign content               | The sign editors group |
 | `manage_assets` | Managing uploaded files, such as templates | William                |
-| `print_passes`  | Printing passes (not yet a page)           | William                |
+| `print_passes`  | Printing passes, and their run log         | William                |
 | `fill_crt61`    | Filling CRT-61 (not yet a page)            | William                |
 
 Every route is declared with `path()` from `signs/web/routing.py`, which requires an `access`:
 
-| Access                   | Who                                                      |
-| ------------------------ | -------------------------------------------------------- |
-| `ALWAYS_PUBLIC`          | Anyone. Only signing in and out, and `/healthz`          |
-| `AUTHENTICATED`          | Anyone signed in                                         |
-| `capability(Capability)` | Someone signed in with that capability; others get a 403 |
-| `SERVICE`                | A program with `SIGNS_API_TOKEN` as its bearer token     |
+| Access                                   | Who                                                                               |
+| ---------------------------------------- | --------------------------------------------------------------------------------- |
+| `ALWAYS_PUBLIC`                          | Anyone. Only signing in and out, and `/healthz`                                   |
+| `AUTHENTICATED`                          | Anyone signed in                                                                  |
+| `capability(Capability)`                 | Someone signed in with that capability; others get a 403                          |
+| `capability(Capability, fresh_within=…)` | The same, signed in within that long; an older sign-in goes through FlipFix again |
+| `SERVICE`                                | A program with `SIGNS_API_TOKEN` as its bearer token                              |
 
 `AccessMiddleware` enforces it, and refuses a view that declares nothing, so a forgotten declaration fails closed. A test also fails for any route without one. A signed-in browser is never a service: service routes look only at the bearer token.
 
@@ -203,6 +205,16 @@ Every route is declared with `path()` from `signs/web/routing.py`, which require
 - **The PDF preview is the sign as it would print.** Once the template named by `SIGNS_MACHINE_TEMPLATE_ASSET` is uploaded on the Files page, the edit page's Preview PDF button posts the form, saved or not, to `sign.pdf`, which opens in a new tab. The view checks the form, copies the template's folder out of storage, then calls `preview_sign()` in `machine_signs.py`, which fills the template and renders it with the same checks as `render-machines`. If anything would spoil the sign, such as text cut off, a missing font or a missing image, the tab lists the problems instead of showing a PDF. A failure the editor can't fix, such as Scribus failing, is logged and the tab says only that. Each preview holds a web worker while Scribus runs. Without the template, the page offers no PDF preview. The CLI doesn't use uploaded files: its `SIGNS_MACHINE_TEMPLATE` is a path on your computer.
 - **FlipFix's machine list is cached for a minute.** If FlipFix can't be reached, the list still shows every sign that has content, and existing signs can still be edited. A sign can only be started for a machine FlipFix knows, so starting one waits for FlipFix.
 
+### Passes page
+
+`signs.web.passes` prints passes for people with `print_passes`, at `/passes/`. The page shows the next serial, a form for the next run, and every run, newest first, with its PDF and a Reprint link. A reprint starts from its run's serials, cut down to the sheets to replace.
+
+- **The counter is one row.** `PassCounter` holds the next serial, and `LoggedRun` each run, with who printed it; imported runs have no one. `DatabaseCounter` in `counting.py` is the library's `SerialCounter`: it locks the counter's row while it checks and logs a run, so two runs can't take the same serials. Without a counter, nothing prints, since starting again from 1 would reissue serials.
+- **Each run's PDF is kept.** It goes into storage under `passes/`, and the log links to it, so a failed download costs nothing. If storage won't take it, the page hands the PDF over at once instead, since its serials are used.
+- **A fresh sign-in.** Its routes need a FlipFix sign-in within 12 hours, so a revoked `print_passes` stops working within that, not when the 30-day session ends.
+- **Runs are kept short.** A run is at most 10 sheets, each two Inkscape runs, so it finishes well inside a web worker's timeout. If a worker is killed anyway, the run used no serials, or used them without keeping a PDF, which a reprint replaces.
+- **The template is an upload.** `SIGNS_PASS_TEMPLATE_ASSET` names it on the Files page, and its folder is copied out to render from, as a machine sign template's is.
+
 ### Files
 
 `signs.web.assets` keeps files the public repo can't hold, such as templates and their images. Its Files page, at `/assets/`, lists them by folder, and uploads, downloads and deletes them, for people with `manage_assets`.
@@ -215,7 +227,7 @@ Every route is declared with `path()` from `signs/web/routing.py`, which require
 
 ### Deployment
 
-Railway builds the `Dockerfile` and runs `migrate` before each deploy. Gunicorn serves the app, and WhiteNoise its static files. The image is Debian trixie, whose Scribus is 1.6, with Scribus, a virtual display and DejaVu, so it renders the PDF preview. Fonts come from the bundled ones and DejaVu, so a template that needs a licensed font fails its font check there, and prints from the CLI instead. Inkscape isn't installed until passes have a page.
+Railway builds the `Dockerfile` and runs `migrate` before each deploy. Gunicorn serves the app, and WhiteNoise its static files. The image is Debian trixie, whose Scribus is 1.6, with Scribus, Inkscape, a virtual display and DejaVu, so it renders the PDF preview and passes. Fonts come from the bundled ones and DejaVu, so a template that needs a licensed font fails its font check there, and prints from the CLI instead.
 
 Two Gunicorn workers mean at most two Scribus renders at once, which bounds memory. Their timeout outlasts a render's own plus the 30 seconds a preview may spend copying its template's folder out of the bucket, whose client also gives up quickly, so a stuck Scribus or a slow bucket reports as a failure rather than a killed worker. A file missing from the bucket is a 404. A bucket that can't be reached is logged, a preview says it failed, and a download or upload answers 503, keeping nothing. CI's `integration` job runs the integration tests on the same Debian.
 
@@ -227,4 +239,5 @@ To set it up from nothing, as was done in December 2026, an admin:
 2. Sets `DJANGO_SECRET_KEY` and `SIGNS_API_TOKEN` to long random values, or briefly gives them `generator: "${{secret(64)}}"` in the file, then runs `railway config apply` to create the database, bucket and service. It adds the DNS records `railway domain status signs.theflip.museum --service web` lists: a CNAME and a TXT record that proves ownership.
 3. Sets `ALLOWED_HOSTS` (the domain), `FLIPFIX_OAUTH_CLIENT_ID`, `FLIPFIX_OAUTH_CLIENT_SECRET` and `FLIPFIX_API_KEY` on the service, and `FLIPFIX_URL` only to use another FlipFix. The file leaves these to Railway, so `railway config plan` warns that they match nothing until they're set.
 4. Registers Signs as an application in FlipFix's admin, as FlipFix's `docs/Auth.md` describes, with `https://<domain>/login/callback/` as its redirect URI. Then creates the capabilities above for it and grants them.
-5. Signs in with `manage_assets`, uploads the machine sign template and its images into one folder on the Files page, and sets `SIGNS_MACHINE_TEMPLATE_ASSET` on the service to the template's path there.
+5. Signs in with `manage_assets`, uploads the machine sign template and its images into one folder on the Files page, and sets `SIGNS_MACHINE_TEMPLATE_ASSET` on the service to the template's path there. Likewise uploads the pass template and sets `SIGNS_PASS_TEMPLATE_ASSET`.
+6. Starts the serial counter, once: copies the CLI's `data/passes.toml` into the service, such as by piping it through `railway ssh` into a file, and runs `python manage.py import_pass_counter <that file>` there. For a first counter, it creates a `PassCounter` with `next_serial` 1 instead.

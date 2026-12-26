@@ -72,6 +72,7 @@ INSTALLED_APPS = [
     "signs.web.accounts",
     "signs.web.machines",
     "signs.web.assets",
+    "signs.web.passes",
 ]
 
 MIDDLEWARE = [
@@ -149,6 +150,9 @@ STORAGES: dict[str, dict[str, object]] = {
 # among the files, such as machine-signs/template.sla. It's optional, even in
 # production, so it doesn't use env(). Without it, there's no PDF preview.
 SIGNS_MACHINE_TEMPLATE_ASSET = os.environ.get("SIGNS_MACHINE_TEMPLATE_ASSET", "").strip()
+# Likewise the Inkscape template passes print from, such as passes/pass.svg. Without
+# it, nothing prints.
+SIGNS_PASS_TEMPLATE_ASSET = os.environ.get("SIGNS_PASS_TEMPLATE_ASSET", "").strip()
 
 # signs.flipfix reads the machine list's key itself; production just insists on it.
 env("FLIPFIX_API_KEY")

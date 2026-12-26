@@ -1,10 +1,13 @@
 {% extends "base.html" %}
 {% block content %}
   <h1>Signs</h1>
-  {% if can.edit_signs or can.manage_assets %}
+  {% if can.edit_signs or can.manage_assets or can.print_passes %}
     <ul class="cards">
       {% if can.edit_signs %}
         <li><a class="card" href="{% url 'machines' %}"><strong>Machine signs</strong><span>Edit what each machine's sign says.</span></a></li>
+      {% endif %}
+      {% if can.print_passes %}
+        <li><a class="card" href="{% url 'passes' %}"><strong>Passes</strong><span>Print sheets of passes, and see every run.</span></a></li>
       {% endif %}
       {% if can.manage_assets %}
         <li><a class="card" href="{% url 'assets' %}"><strong>Files</strong><span>Upload templates and their images.</span></a></li>

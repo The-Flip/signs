@@ -15,7 +15,7 @@ Integration tests are marked `integration` and drive the real Inkscape and Scrib
 - Name tests for the behavior they verify, e.g. `test_version_flag_prints_installed_version`.
 - Test CLI commands through Typer's `CliRunner`, and keep detailed behavior tests against the library code.
 - Prefer real inputs and real output over mocks. Write generated files to pytest's `tmp_path`.
-- Don't mock without a clear reason, such as a slow or unavailable external service. FlipFix and the Signs web app are the services we fake: pass `httpx.MockTransport` to `fetch_machines` or `fetch_sign_content`, and replace `cli.fetch_machines` or `cli.fetch_sign_content` in CLI tests. Faking a failure that can't be caused for real, such as an interrupted copy, is also fine.
+- Don't mock without a clear reason, such as a slow or unavailable external service. FlipFix and the Signs web app are the services we fake: pass `httpx.MockTransport` to `fetch_machines` or `fetch_sign_content`, and replace `cli.fetch_machines` or `cli.fetch_sign_content` in CLI tests. Faking a failure that can't be caused for real, such as an interrupted copy, is also fine. Library pass tests use `MemoryCounter` from `tests/counters.py`, which reserves serials as the database's counter does; the web tests use the real one.
 - Put fixtures that several test files share, such as a generated signature image, in `tests/conftest.py`.
 - Keep rendering fixtures in `tests/fixtures/` as real templates, and build failure cases by editing a copy in `tmp_path`.
 - Test web views through pytest-django's `client`. `tests/web/conftest.py` gives every web test FlipFix settings at an address nothing answers, and a `sign_in` fixture that signs the client in with the capabilities you name.

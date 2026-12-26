@@ -1,7 +1,6 @@
 """Command-line interface for signs."""
 
-import getpass
-from datetime import date, datetime
+from datetime import date
 from importlib.metadata import version
 from pathlib import Path
 from typing import Annotated
@@ -13,11 +12,9 @@ from signs.crt61 import Seller, default_output, fill_crt61, load_purchaser
 from signs.flipfix import fetch_machines
 from signs.machine_signs import TEMPLATE_VARIABLE, describe_run, print_machine_signs
 from signs.machines import check_floor, describe_floor
-from signs.passes import PassOrder, describe_passes, print_passes
 from signs.problems import (
     FormDataError,
     MachineDataError,
-    PassDataError,
     RenderError,
     TemplateCheckError,
 )
@@ -109,77 +106,6 @@ def render_machines(
         typer.echo(line)
     if not run.is_clean:
         raise typer.Exit(1)
-
-
-def current_user() -> str:
-    """Return the person's username, who passes are for unless they say."""
-    try:
-        return getpass.getuser()
-    except (OSError, KeyError) as error:
-        raise PassDataError(
-            "Can't tell who you are, so say who the passes are for with --for"
-        ) from error
-
-
-@app.command("passes")
-def passes(
-    sheets: Annotated[int, typer.Option(min=1, help="Full sheets of passes to print.")],
-    template: Annotated[
-        Path,
-        typer.Option(
-            envvar="SIGNS_PASS_TEMPLATE",
-            help="Inkscape template with one pass in the top left ticket.",
-        ),
-    ],
-    output: Annotated[Path, typer.Option("--output", "-o", help="PDF to write.")] = Path(
-        "passes.pdf"
-    ),
-    first: Annotated[
-        int | None,
-        typer.Option(min=0, help="First serial, to reprint passes. Defaults to the counter's."),
-    ] = None,
-    counter: Annotated[
-        Path,
-        typer.Option(
-            envvar="SIGNS_PASS_COUNTER", help="TOML file holding the next serial and run log."
-        ),
-    ] = Path("data/passes.toml"),
-    recipient: Annotated[
-        str | None,
-        typer.Option("--for", help="Who the passes are for, for the log. Defaults to you."),
-    ] = None,
-    message: Annotated[
-        str | None, typer.Option("--message", "-m", help="A note for the log.")
-    ] = None,
-    expires: Annotated[
-        datetime | None,
-        typer.Option(
-            formats=["%Y-%m-%d"],
-            help="Expiry date, YYYY-MM-DD. Defaults to the end of this month next year, "
-            "or for a reprint, the date the passes were last printed with.",
-        ),
-    ] = None,
-) -> None:
-    """Print sheets of passes, each with its own serial, and log the run."""
-    now = datetime.now().astimezone().replace(microsecond=0)
-    typer.echo("Rendering passes...")
-    try:
-        order = PassOrder(
-            sheets,
-            recipient=current_user() if recipient is None else recipient,
-            message=message,
-            first=first,
-            expires=None if expires is None else expires.date(),
-        )
-        run = print_passes(template, output, order, counter, now)
-    except TemplateCheckError as error:
-        for line in describe_problems(error.problems):
-            typer.echo(line, err=True)
-        raise typer.Exit(1) from error
-    except (PassDataError, RenderError) as error:
-        typer.echo(str(error), err=True)
-        raise typer.Exit(1) from error
-    typer.echo(describe_passes(run, output))
 
 
 @app.command("crt-61")

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Passes{% endblock %}
+{% block content %}
+  <h1>Passes</h1>
+  {% if next_serial %}
+    <p class="muted">The next serial is {{ next_serial }}. Every pass gets its own, on ticket and stub, and no run hands one out twice.</p>
+  {% else %}
+    <p class="notice notice--warn">There's no serial counter yet, so nothing can print. If passes have been printed, an admin imports their counter first, since starting again would reissue their serials.</p>
+  {% endif %}
+  {% if not has_template %}
+    <p class="notice notice--warn">There's no pass template yet. Upload the Inkscape template on the Files page, and set <code>SIGNS_PASS_TEMPLATE_ASSET</code> to its path.</p>
+  {% endif %}
+
+  {% if form.errors or problems %}
+    <div class="notice notice--bad" role="alert">
+      <p>Nothing was printed{% if problems %}: the template has problems{% endif %}.</p>
+      {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+      {% if problems %}<ul>{% for problem in problems %}<li>{{ problem }}</li>{% endfor %}</ul>{% endif %}
+    </div>
+  {% endif %}
+
+  <form method="post" action="{% url 'passes-print' %}" class="pass-form">
+    {% csrf_token %}
+    <fieldset>
+      <legend>{% if reprinting %}Reprint{% else %}Print{% endif %}</legend>
+      {% if reprinting %}
+        {{ form.reprint }}
+        <p class="muted">Reprints serials already printed, such as a sheet that jammed, with the date they were printed with. Set the first serial and sheets to just the ones to replace.</p>
+        {% include "_field.html" with field=form.first %}
+      {% endif %}
+      {% include "_field.html" with field=form.sheets %}
+      {% include "_field.html" with field=form.recipient %}
+      {% include "_field.html" with field=form.message %}
+      {% include "_field.html" with field=form.expires %}
+      <button class="button" type="submit">{% if reprinting %}Reprint{% else %}Print{% endif %}</button>
+      {% if reprinting %}<a href="{% url 'passes' %}">Cancel</a>{% endif %}
+    </fieldset>
+  </form>
+
+  <h2>Runs</h2>
+  <ol class="history">
+    {% for run in runs %}
+      <li class="history__item">
+        <strong>{{ run.first_serial }} to {{ run.last_serial }}</strong>
+        <span>{{ run.passes }} passes for {{ run.recipient }}, good until {{ run.expires|date:"m/d/Y" }}{% if run.reprint %} <span class="badge">Reprint</span>{% endif %}</span>
+        {% if run.message %}<span>{{ run.message }}</span>{% endif %}
+        <span class="muted">{{ run.printed_at|date:"M j, Y, g:i a" }} · {{ run.printed_by.display_name|default:"Imported from the CLI" }}</span>
+        <span>
+          {% if run.pdf %}<a href="{% url 'passes-pdf' run.pk %}">PDF</a> · {% endif %}
+          <a href="{% url 'passes' %}?reprint={{ run.pk }}">Reprint</a>
+        </span>
+      </li>
+    {% empty %}
+      <li class="history__item muted">No runs yet.</li>
+    {% endfor %}
+  </ol>
+{% endblock %}

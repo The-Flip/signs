@@ -41,9 +41,9 @@ export default defineRailway(() => {
   return project("signs", {
     resources: [db, files, web],
     // Set on Railway, never here, whether or not they're set yet: the domain, what
-    // FlipFix issues for Signs, and which uploaded template machine signs use.
+    // FlipFix issues for Signs, and which uploaded templates signs and passes use.
     variables: {
-      ignore: ["web/ALLOWED_HOSTS", "web/FLIPFIX_*", "web/SIGNS_MACHINE_TEMPLATE_ASSET"],
+      ignore: ["web/ALLOWED_HOSTS", "web/FLIPFIX_*", "web/SIGNS_*_TEMPLATE_ASSET"],
     },
   });
 });
