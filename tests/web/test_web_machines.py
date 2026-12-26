@@ -7,7 +7,6 @@ import pytest
 from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
-from django.core.management import CommandError, call_command
 from django.test import Client
 from pypdf import PdfReader
 from pytest_django.fixtures import Settings
@@ -20,14 +19,12 @@ from signs.sla_fill import fill_template
 from signs.web.accounts.models import User
 from signs.web.assets.models import Asset
 from signs.web.assets.storing import save_asset
-from signs.web.machines import importing, listing, views
+from signs.web.machines import listing, views
 from signs.web.machines.editing import EditConflictError, save_sign
-from signs.web.machines.importing import import_signs
 from signs.web.machines.models import FIELD_COLUMNS, SignContent, SignRevision
 from signs.web.routing import Capability
 
 REPO = Path(__file__).parents[2]
-MACHINE_DATA = REPO / "data" / "machines.csv"
 TEMPLATE = REPO / "tests" / "fixtures" / "machine-sign.sla"
 LOGO = TEMPLATE.with_name("TheFlip_logo_large_turquoise.png")
 TEMPLATE_FOLDER = "machine-signs"
@@ -112,9 +109,23 @@ def form_data(sign: SignContent | None, **changes: str) -> dict[str, str]:
 # ---- The model ----
 
 
-def test_a_sign_has_every_column_of_the_machine_data() -> None:
-    header = MACHINE_DATA.read_text(encoding="utf-8").splitlines()[0].split(",")
-    assert set(SignContent(asset_id="M0001").columns()) == set(header)
+# Templates' placeholders, the API and the CLI all use these names, which came from
+# the spreadsheet the content started in.
+COLUMNS = (
+    "asset_id,Title,IPDBid,Month,Year,Manufacturer,Address,Heading1,Info1,Heading2,Info2,"
+    "Heading3,Info3,Produced,Ownership,Illustration,MainText,Sources/Notes"
+).split(",")
+
+
+def test_a_sign_has_every_column_templates_use() -> None:
+    assert set(SignContent(asset_id="M0001").columns()) == set(COLUMNS)
+
+
+def test_a_saved_sign_fills_a_template(tmp_path: Path) -> None:
+    sign = saved(manufacturer="Bally", main_text="A *bagatelle* for the Depression.")
+    fill_template(TEMPLATE, sign.columns(), tmp_path / "filled.sla")
+    filled = (tmp_path / "filled.sla").read_text()
+    assert all(text in filled for text in ("Ballyhoo", "Bally", "bagatelle"))
 
 
 # ---- Saving ----
@@ -161,83 +172,6 @@ def test_a_save_that_changes_nothing_makes_no_version() -> None:
 def test_only_sign_fields_can_be_saved() -> None:
     with pytest.raises(ValueError, match="version"):
         save_sign("M0001", {"version": "9"}, 0, saved_by=None)
-
-
-# ---- Importing ----
-
-
-def write_csv(tmp_path: Path, text: str) -> Path:
-    path = tmp_path / "machines.csv"
-    path.write_text(text, encoding="utf-8")
-    return path
-
-
-def test_import_saves_each_row_as_a_version(tmp_path: Path) -> None:
-    path = write_csv(
-        tmp_path, 'asset_id,Title,MainText\nM0001,Ballyhoo,"One\n\nTwo"\nM0002,Carom,\n'
-    )
-    result = import_signs(path)
-    assert result.saved == ["M0001", "M0002"]
-    revision = SignRevision.objects.get(sign__asset_id="M0001")
-    assert (revision.number, revision.saved_by, revision.note) == (
-        1,
-        None,
-        "Imported from machines.csv",
-    )
-    assert revision.content["MainText"] == "One\n\nTwo"
-
-
-def test_import_will_not_overwrite_signs_unless_told_to(tmp_path: Path) -> None:
-    saved(main_text="Edited on the web")
-    path = write_csv(tmp_path, "asset_id,MainText\nM0001,From the CSV\nM0002,New\n")
-    with pytest.raises(MachineDataError, match="--replace.*M0001"):
-        import_signs(path)
-    assert SignContent.objects.get().main_text == "Edited on the web"
-
-    import_signs(path, replace=True)
-    assert SignContent.objects.get(asset_id="M0001").main_text == "From the CSV"
-    assert SignContent.objects.get(asset_id="M0001").version == 2
-
-
-def test_import_refuses_columns_it_would_lose(tmp_path: Path) -> None:
-    path = write_csv(tmp_path, "asset_id,MainText,Colour\nM0001,One,Red\n")
-    with pytest.raises(MachineDataError, match="Colour"):
-        import_signs(path)
-    assert not SignContent.objects.exists()
-
-
-def test_import_reports_content_that_would_not_print(tmp_path: Path) -> None:
-    path = write_csv(tmp_path, "asset_id,MainText,Info1\nM0001,*Odd,Someone\n")
-    result = import_signs(path)
-    assert result.saved == ["M0001"]
-    assert result.problems == {
-        "M0001": ["Unmatched markup in main text: *Odd", "Info1 has no heading"]
-    }
-
-
-def test_imported_machine_data_fills_a_template(tmp_path: Path) -> None:
-    import_signs(MACHINE_DATA)
-    sign = SignContent.objects.get(asset_id="M0001")
-    fill_template(TEMPLATE, sign.columns(), tmp_path / "filled.sla")
-    assert "Ballyhoo" in (tmp_path / "filled.sla").read_text()
-
-
-def test_an_edit_racing_an_import_stops_the_whole_import(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def edited_meanwhile(asset_id: str, *args: object, **kwargs: object) -> None:
-        raise EditConflictError(SignContent(asset_id=asset_id))
-
-    monkeypatch.setattr(importing, "save_sign", edited_meanwhile)
-    path = write_csv(tmp_path, "asset_id,MainText\nM0001,One\n")
-    with pytest.raises(MachineDataError, match="nothing was imported"):
-        import_signs(path)
-
-
-def test_import_command_reports_failure_as_a_command_error(tmp_path: Path) -> None:
-    path = write_csv(tmp_path, "asset_id,MainText,Colour\nM0001,One,Red\n")
-    with pytest.raises(CommandError, match="Colour"):
-        call_command("import_machines", str(path))
 
 
 # ---- The list ----

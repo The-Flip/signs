@@ -77,7 +77,7 @@ def line_placeholders(line: Line, content: Mapping[str, str]) -> list[str]:
         raise RenderError(f"Template splits a placeholder across styles: {''.join(texts)}")
     for name in names:
         if name not in content and name not in REPEATED_PLACEHOLDERS:
-            raise RenderError(f"Template uses %{name}%, which isn't in the machine data")
+            raise RenderError(f"Template uses %{name}%, which isn't in the sign content")
     return names
 
 

@@ -8,7 +8,7 @@ from typing import Annotated
 
 import typer
 
-from signs.content_api import read_sign_content
+from signs.content_api import fetch_sign_content
 from signs.crt61 import Seller, default_output, fill_crt61, load_purchaser
 from signs.flipfix import fetch_machines
 from signs.machine_signs import TEMPLATE_VARIABLE, describe_run, print_machine_signs
@@ -70,15 +70,10 @@ def render_sign(
 
 
 @app.command("check-machines")
-def check_machines(
-    data: Annotated[
-        Path | None,
-        typer.Option(help="CSV of machine sign content, instead of the web app's."),
-    ] = None,
-) -> None:
+def check_machines() -> None:
     """List floor machines that aren't ready for a sign."""
     try:
-        content = read_sign_content(data)
+        content = fetch_sign_content()
         report = check_floor(fetch_machines(), content)
     except MachineDataError as error:
         typer.echo(str(error), err=True)
@@ -102,15 +97,11 @@ def render_machines(
     output: Annotated[Path, typer.Option("--output", "-o", help="PDF to write.")] = Path(
         "machine-signs.pdf"
     ),
-    data: Annotated[
-        Path | None,
-        typer.Option(help="CSV of machine sign content, instead of the web app's."),
-    ] = None,
 ) -> None:
     """Print machine signs into one PDF, listing any that can't be printed."""
     typer.echo("Rendering signs...")
     try:
-        run = print_machine_signs(template, output, data, asset_ids or ())
+        run = print_machine_signs(template, output, asset_ids or ())
     except (MachineDataError, RenderError) as error:
         typer.echo(str(error), err=True)
         raise typer.Exit(1) from error

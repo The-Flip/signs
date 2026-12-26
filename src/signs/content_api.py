@@ -1,12 +1,11 @@
 """Read machine sign content from the web app, which holds it now."""
 
 import os
-from pathlib import Path
 
 import httpx
 
 from signs.api_keys import read_api_key
-from signs.machines import SignContent, load_sign_content
+from signs.machines import SignContent
 from signs.problems import MachineDataError
 from signs.sign_text import MAIN_TEXT
 
@@ -15,11 +14,6 @@ KEY_VARIABLE = "SIGNS_API_TOKEN"
 CONTENT_PATH = "/api/v1/sign-content/"
 TIMEOUT_SECONDS = 30
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
-
-
-def read_sign_content(data: Path | None = None) -> dict[str, SignContent]:
-    """Sign content keyed by asset id: from the CSV at `data`, or else from the web app."""
-    return load_sign_content(data) if data is not None else fetch_sign_content()
 
 
 def content_url() -> str:

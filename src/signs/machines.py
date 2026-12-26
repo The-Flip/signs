@@ -1,17 +1,14 @@
 """Sign content for machines, and which machines on the floor are ready for a sign."""
 
-import csv
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 
 from signs.flipfix import Machine
 from signs.problems import MachineDataError
 
 type SignContent = Mapping[str, str]
 
-REQUIRED_COLUMNS = ("asset_id", "MainText")
 PLACEHOLDER_TEXT = re.compile(r"\[[^\]]*\]")
 
 
@@ -45,33 +42,10 @@ class SignPlan:
     incomplete: list[IncompleteMachine]
 
 
-def load_sign_content(path: Path) -> dict[str, SignContent]:
-    """Read the sign content CSV, keyed by asset id."""
-    content: dict[str, SignContent] = {}
-    try:
-        with path.open(encoding="utf-8", newline="") as file:
-            reader = csv.DictReader(file, restval="")
-            for column in REQUIRED_COLUMNS:
-                if column not in (reader.fieldnames or []):
-                    raise MachineDataError(f"{path} has no {column} column")
-            for row in reader:
-                if None in row:
-                    raise MachineDataError(f"{path} line {reader.line_num} has too many cells")
-                asset_id = row["asset_id"]
-                if not asset_id:
-                    raise MachineDataError(f"{path} line {reader.line_num} has no asset_id")
-                if asset_id in content:
-                    raise MachineDataError(f"{path} has two rows for {asset_id}")
-                content[asset_id] = row
-    except (OSError, UnicodeDecodeError, csv.Error) as error:
-        raise MachineDataError(f"Could not read {path}: {error}") from error
-    return content
-
-
 def why_incomplete(content: SignContent | None) -> str | None:
     """Say what stops a machine getting a sign, or None if nothing does."""
     if content is None:
-        return "no row in the machine data"
+        return "no sign content"
     text = content["MainText"].strip()
     if not text:
         return "no main text"
@@ -137,7 +111,7 @@ def describe_floor(report: FloorReport) -> list[str]:
         *describe_incomplete(report.incomplete),
         *(f"{m.asset_id} {m.name}: unknown location {m.location}" for m in report.unplaced),
         *(
-            f"{asset_id}: in the machine data, but not in FlipFix"
+            f"{asset_id}: has sign content, but isn't in FlipFix"
             for asset_id in report.unknown_asset_ids
         ),
         f"{len(report.ready)} of {floor_count} floor machines are ready for a sign",
