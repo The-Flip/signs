@@ -74,21 +74,9 @@ The Flip's details are in `data/purchaser.toml`, including `signature`, the path
 
 ## Printing passes
 
-Passes print on Avery 16431 sheets: eight 2-1/8" x 5-1/2" tickets with tear-off stubs. Set `SIGNS_PASS_TEMPLATE` to the Inkscape template, under `[env]` in `mise.local.toml`. Then, from the repo root, or anywhere if you also set `SIGNS_PASS_COUNTER` to the counter's full path:
+Passes print from the web app's Passes page, for people with `print_passes`, on Avery 16431 sheets: eight 2-1/8" x 5-1/2" tickets with tear-off stubs. Pick the sheets, who they're for and an optional message, and print. Each run takes the next serials, logs the run, and keeps its PDF, which the log links to. Passes are good until the end of the same month next year, unless you give another date. To replace a sheet that jammed, choose Reprint on its run and set the first serial and sheets to the ones to replace; a reprint keeps the date its passes were printed with.
 
-```bash
-uv run signs passes --sheets 3                # Three sheets, with the next 24 serials
-uv run signs passes --sheets 1 --first 117    # Reprint a sheet, from serial 000117
-uv run signs passes --sheets 2 --for "Sponsor" -m "Raffle prizes"
-```
-
-Passes are good until the end of the same month next year; `--expires 2027-06-30` sets another date. In the template, label the text holding the date `expires` (Inkscape's XML editor, `inkscape:label`), as the serial is labeled `serial`. A reprint keeps the date its passes were last printed with, or needs `--expires` if the log doesn't show one.
-
-Passes go into `passes.pdf` unless you pass `-o`. Each run takes its serials from the counter, `data/passes.toml`, advances it, and logs the run there: its serials, expiry date, who it's `for` (you, unless you say) and any message. The counter isn't in git, so it stays on the computer that prints passes; back it up. If a run says there's no counter but passes have been printed, find it rather than making a new one, which would reissue their serials. Before the very first run, create it:
-
-```toml
-next_serial = 1
-```
+The template is an Inkscape SVG uploaded on the Files page, named by `SIGNS_PASS_TEMPLATE_ASSET`. Label the text holding the serial `serial`, and the text holding the date `expires` (Inkscape's XML editor, `inkscape:label`).
 
 Print one sheet on plain paper and hold it against the stock before printing on it, since printers feed paper slightly off.
 

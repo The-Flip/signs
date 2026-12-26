@@ -1,5 +1,6 @@
 import secrets
 from collections.abc import Callable
+from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -8,6 +9,7 @@ import requests
 from authlib.integrations.base_client import OAuthError
 from django.http import HttpRequest
 from django.test import Client
+from django.utils import timezone
 from pytest_django.fixtures import Settings
 
 from signs.web.accounts import views
@@ -18,7 +20,7 @@ from signs.web.accounts.identity import (
     identity_from_claims,
 )
 from signs.web.accounts.models import User
-from signs.web.accounts.session import SESSION_KEY
+from signs.web.accounts.session import SESSION_KEY, SIGNED_IN_AT_KEY
 from signs.web.routing import Capability
 
 CLAIMS = {
@@ -129,6 +131,8 @@ def test_callback_signs_the_person_in_and_returns_them(
     assert not user.has_usable_password()
     assert client.session["_auth_user_id"] == str(user.pk)
     assert client.session[SESSION_KEY] == ["edit_signs"]
+    signed_in_at = datetime.fromisoformat(client.session[SIGNED_IN_AT_KEY])
+    assert timezone.now() - signed_in_at < timedelta(minutes=1)
 
 
 @pytest.mark.django_db

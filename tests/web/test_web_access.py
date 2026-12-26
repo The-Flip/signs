@@ -1,11 +1,14 @@
 from collections.abc import Callable, Iterator
+from datetime import timedelta
 
 import pytest
 from django.test import Client
 from django.urls import URLPattern, URLResolver, get_resolver
+from django.utils import timezone
 from pytest_django.fixtures import Settings
 
 from signs.web.accounts.models import User
+from signs.web.accounts.session import SIGNED_IN_AT_KEY
 from signs.web.routing import Capability, access_of
 
 type SignIn = Callable[..., User]
@@ -69,6 +72,44 @@ def test_a_capability_route_admits_someone_with_the_capability(
     client: Client, sign_in: SignIn
 ) -> None:
     sign_in(Capability.EDIT_SIGNS)
+    assert client.get("/editors/").status_code == 200
+
+
+def signed_in_ago(client: Client, age: timedelta | None) -> None:
+    """Move the session's sign-in back by `age`, or with None, forget when it was."""
+    session = client.session
+    if age is None:
+        del session[SIGNED_IN_AT_KEY]
+    else:
+        session[SIGNED_IN_AT_KEY] = (timezone.now() - age).isoformat()
+    session.save()
+
+
+@ACCESS_URLS
+def test_a_fresh_route_admits_a_recent_sign_in(client: Client, sign_in: SignIn) -> None:
+    sign_in(Capability.PRINT_PASSES)
+    signed_in_ago(client, timedelta(hours=11))
+    assert client.get("/fresh/").status_code == 200
+
+
+@ACCESS_URLS
+@pytest.mark.parametrize("age", [timedelta(hours=13), None], ids=["old", "unknown"])
+def test_a_fresh_route_sends_an_older_sign_in_through_flipfix_again(
+    client: Client, sign_in: SignIn, age: timedelta | None
+) -> None:
+    sign_in(Capability.PRINT_PASSES)
+    signed_in_ago(client, age)
+    response = client.get("/fresh/")
+    assert response.status_code == 302
+    assert response["Location"] == "/login/?next=/fresh/"
+
+
+@ACCESS_URLS
+def test_other_routes_ignore_how_long_ago_someone_signed_in(
+    client: Client, sign_in: SignIn
+) -> None:
+    sign_in(Capability.EDIT_SIGNS)
+    signed_in_ago(client, timedelta(days=29))
     assert client.get("/editors/").status_code == 200
 
 

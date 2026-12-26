@@ -20,7 +20,6 @@ from signs.passes import (
     check_references,
     check_serial,
     check_slots,
-    describe_passes,
     expiry_for,
     format_expiry,
     impose_sheet,
@@ -31,8 +30,9 @@ from signs.passes import (
     slot_id,
 )
 from signs.problems import PassDataError, Problem, ProblemKind, RenderError, TemplateCheckError
-from signs.serials import Ledger, PassRun, read_ledger, write_ledger
+from signs.serials import Ledger, PassRun
 from signs.svg import INKSCAPE_LABEL, XLINK_HREF, local_name, parse_svg
+from tests.counters import MemoryCounter
 
 if TYPE_CHECKING:
     from xml.etree.ElementTree import Element
@@ -78,12 +78,6 @@ def expiries_on(element: Element) -> list[str]:
         for field in element.iter()
         if field.get(INKSCAPE_LABEL) == EXPIRES_LABEL
     ]
-
-
-def write_counter(directory: Path, next_serial: int) -> Path:
-    counter = directory / "passes.toml"
-    counter.write_text(f"next_serial = {next_serial}\n")
-    return counter
 
 
 def write_pdf(path: Path) -> None:
@@ -359,25 +353,25 @@ def test_pass_inkscape_doesnt_measure_is_an_error(monkeypatch: pytest.MonkeyPatc
 @pytest.mark.usefixtures("rendered_sheets")
 def test_run_prints_full_sheets_and_logs_their_serials(tmp_path: Path) -> None:
     output = tmp_path / "passes.pdf"
-    counter = write_counter(tmp_path, 101)
+    counter = MemoryCounter(101)
     sponsor = PassOrder(2, "Sponsor", message="Raffle prizes")
 
     run = print_passes(TEMPLATE, output, sponsor, counter, NOW)
 
     assert run == PassRun(range(101, 117), date(2028, 1, 31), "Sponsor", NOW, "Raffle prizes")
     assert len(PdfReader(output).pages) == 2
-    assert read_ledger(counter) == Ledger(117, (run,))
+    assert counter.read() == Ledger(117, (run,))
 
 
 def test_every_pass_shows_the_runs_expiry(tmp_path: Path, rendered_sheets: list[str]) -> None:
-    print_passes(TEMPLATE, tmp_path / "passes.pdf", order(1), write_counter(tmp_path, 101), NOW)
+    print_passes(TEMPLATE, tmp_path / "passes.pdf", order(1), MemoryCounter(101), NOW)
 
     sheet = ElementTree.fromstring(rendered_sheets[0])
     assert expiries_on(sheet) == AVERY_16431.per_sheet * ["Good until 01/31/2028"]
 
 
 def test_each_sheet_gets_the_next_serials(tmp_path: Path, rendered_sheets: list[str]) -> None:
-    print_passes(TEMPLATE, tmp_path / "passes.pdf", order(2), write_counter(tmp_path, 101), NOW)
+    print_passes(TEMPLATE, tmp_path / "passes.pdf", order(2), MemoryCounter(101), NOW)
 
     second = ElementTree.fromstring(rendered_sheets[1])
     assert serials_on(second) == [f"{serial:06d}" for serial in range(109, 117)]
@@ -385,14 +379,13 @@ def test_each_sheet_gets_the_next_serials(tmp_path: Path, rendered_sheets: list[
 
 @pytest.mark.usefixtures("rendered_sheets")
 def test_reprint_matches_the_passes_it_replaces(tmp_path: Path) -> None:
-    counter = tmp_path / "passes.toml"
     original = logged_run(range(101, 117), date(2027, 6, 30))
-    write_ledger(counter, Ledger(501, (original,)))
+    counter = MemoryCounter(501, (original,))
 
     run = print_passes(TEMPLATE, tmp_path / "passes.pdf", order(1, first=109), counter, NOW)
 
     assert (run.serials, run.expires, run.reprint) == (range(109, 117), date(2027, 6, 30), True)
-    assert read_ledger(counter) == Ledger(501, (original, run))
+    assert counter.read() == Ledger(501, (original, run))
 
 
 @pytest.mark.parametrize(
@@ -403,19 +396,18 @@ def test_reprint_matches_the_passes_it_replaces(tmp_path: Path) -> None:
 def test_reprint_without_a_known_expiry_is_refused(
     tmp_path: Path, rendered_sheets: list[str], runs: tuple[PassRun, ...]
 ) -> None:
-    counter = tmp_path / "passes.toml"
-    write_ledger(counter, Ledger(501, runs))
+    counter = MemoryCounter(501, runs)
 
-    with pytest.raises(PassDataError, match="Give it with --expires"):
+    with pytest.raises(PassDataError, match="give the date they expire"):
         print_passes(TEMPLATE, tmp_path / "passes.pdf", order(1, first=101), counter, NOW)
 
     assert rendered_sheets == []
-    assert read_ledger(counter) == Ledger(501, runs)
+    assert counter.read() == Ledger(501, runs)
 
 
 @pytest.mark.usefixtures("rendered_sheets")
 def test_expiry_given_is_used_even_for_unlogged_reprints(tmp_path: Path) -> None:
-    counter = write_counter(tmp_path, 501)
+    counter = MemoryCounter(501)
     reprint = order(1, first=101, expires=date(2027, 3, 31))
 
     run = print_passes(TEMPLATE, tmp_path / "passes.pdf", reprint, counter, NOW)
@@ -431,8 +423,7 @@ def test_expiry_given_is_used_even_for_unlogged_reprints(tmp_path: Path) -> None
 def test_passes_that_have_already_expired_are_refused(
     tmp_path: Path, rendered_sheets: list[str], runs: tuple[PassRun, ...]
 ) -> None:
-    counter = tmp_path / "passes.toml"
-    write_ledger(counter, Ledger(501, runs))
+    counter = MemoryCounter(501, runs)
     expires = None if runs else date(2027, 1, 14)
 
     with pytest.raises(PassDataError, match="01/14/2027 have already expired"):
@@ -447,7 +438,7 @@ def test_passes_that_have_already_expired_are_refused(
 def test_passes_expiring_today_are_printed(tmp_path: Path) -> None:
     today = order(1, expires=NOW.date())
 
-    run = print_passes(TEMPLATE, tmp_path / "passes.pdf", today, write_counter(tmp_path, 1), NOW)
+    run = print_passes(TEMPLATE, tmp_path / "passes.pdf", today, MemoryCounter(1), NOW)
 
     assert run.expires == NOW.date()
 
@@ -461,7 +452,7 @@ def test_passes_for_nobody_are_refused() -> None:
 def test_reprint_of_serials_not_yet_printed_is_refused(
     tmp_path: Path, rendered_sheets: list[str], first: int
 ) -> None:
-    counter = write_counter(tmp_path, 501)
+    counter = MemoryCounter(501)
 
     with pytest.raises(PassDataError, match="haven't been printed yet"):
         print_passes(
@@ -473,7 +464,7 @@ def test_reprint_of_serials_not_yet_printed_is_refused(
         )
 
     assert rendered_sheets == []
-    assert read_ledger(counter) == Ledger(501)
+    assert counter.read() == Ledger(501)
 
 
 def test_failed_render_writes_nothing_and_uses_no_serials(
@@ -484,13 +475,13 @@ def test_failed_render_writes_nothing_and_uses_no_serials(
 
     monkeypatch.setattr(passes, "render", render)
     output = tmp_path / "passes.pdf"
-    counter = write_counter(tmp_path, 101)
+    counter = MemoryCounter(101)
 
     with pytest.raises(TemplateCheckError):
         print_passes(TEMPLATE, output, order(1), counter, NOW)
 
     assert not output.exists()
-    assert read_ledger(counter).next_serial == 101
+    assert counter.read().next_serial == 101
 
 
 @pytest.mark.usefixtures("rendered_sheets")
@@ -500,23 +491,23 @@ def test_pass_outside_its_ticket_writes_nothing_and_uses_no_serials(
     too_wide = PASS_BOUNDS._replace(width=300)
     monkeypatch.setattr(passes, "measure_objects", lambda *_: measured_in_slots(too_wide))
     output = tmp_path / "passes.pdf"
-    counter = write_counter(tmp_path, 101)
+    counter = MemoryCounter(101)
 
     with pytest.raises(TemplateCheckError):
         print_passes(TEMPLATE, output, order(1), counter, NOW)
 
     assert not output.exists()
-    assert read_ledger(counter).next_serial == 101
+    assert counter.read().next_serial == 101
 
 
 def test_counter_changed_during_the_run_writes_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     output = tmp_path / "passes.pdf"
-    counter = write_counter(tmp_path, 101)
+    counter = MemoryCounter(101)
 
     def render_while_another_run_prints(source: Path, dest: Path) -> None:
-        write_counter(tmp_path, 109)
+        counter.ledger = Ledger(109)
         write_pdf(dest)
 
     monkeypatch.setattr(passes, "render", render_while_another_run_prints)
@@ -529,22 +520,22 @@ def test_counter_changed_during_the_run_writes_nothing(
 
 
 @pytest.mark.usefixtures("rendered_sheets")
-def test_failed_write_names_the_serials_it_used_and_how_to_reprint_them(
+def test_failed_write_names_the_serials_it_used_to_reprint(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def publish(staged: Path, dest: Path) -> None:
         raise RenderError(f"Could not write {dest}: No space left on device")
 
     monkeypatch.setattr(passes, "publish", publish)
-    counter = write_counter(tmp_path, 101)
+    counter = MemoryCounter(101)
 
     with pytest.raises(RenderError) as error:
         print_passes(TEMPLATE, tmp_path / "passes.pdf", order(1), counter, NOW)
 
     assert "No space left on device" in str(error.value)
     assert "Serials 000101 to 000108 were used but not written" in str(error.value)
-    assert "--first 101" in str(error.value)
-    assert read_ledger(counter).next_serial == 109
+    assert "so reprint them" in str(error.value)
+    assert counter.read().next_serial == 109
 
 
 def test_template_problems_are_all_listed_before_using_any_serials(
@@ -557,7 +548,7 @@ def test_template_problems_are_all_listed_before_using_any_serials(
         ("<rect\n", "<style>#band { stroke: black }</style><rect\n"),
         (' inkscape:label="expires"', ""),
     )
-    counter = write_counter(tmp_path, 1)
+    counter = MemoryCounter(1)
 
     with pytest.raises(TemplateCheckError) as error:
         print_passes(template, tmp_path / "passes.pdf", order(1), counter, NOW)
@@ -569,7 +560,7 @@ def test_template_problems_are_all_listed_before_using_any_serials(
         ProblemKind.EXPIRY,
     }
     assert rendered_sheets == []
-    assert read_ledger(counter).next_serial == 1
+    assert counter.read().next_serial == 1
 
 
 def test_relative_image_links_point_at_the_same_file_from_the_sheet(
@@ -578,7 +569,7 @@ def test_relative_image_links_point_at_the_same_file_from_the_sheet(
     (tmp_path / "logo.png").write_bytes(b"")
     template = edited_copy(tmp_path, ("<rect\n", '<image xlink:href="logo.png" /><rect\n'))
 
-    print_passes(template, tmp_path / "passes.pdf", order(1), write_counter(tmp_path, 1), NOW)
+    print_passes(template, tmp_path / "passes.pdf", order(1), MemoryCounter(1), NOW)
 
     sheet = ElementTree.fromstring(rendered_sheets[0])
     images = [element for element in sheet.iter() if local_name(element) == "image"]
@@ -588,14 +579,4 @@ def test_relative_image_links_point_at_the_same_file_from_the_sheet(
 @pytest.mark.parametrize("name", ["pass.sla", "absent.svg"])
 def test_template_must_be_an_svg_file(tmp_path: Path, name: str) -> None:
     with pytest.raises(RenderError, match="need an Inkscape SVG template"):
-        print_passes(
-            tmp_path / name, tmp_path / "out.pdf", order(1), write_counter(tmp_path, 1), NOW
-        )
-
-
-def test_run_is_described_with_its_serials_and_expiry() -> None:
-    run = PassRun(range(9, 17), date(2028, 1, 31), "Front desk", NOW)
-
-    assert describe_passes(run, Path("passes.pdf")) == (
-        "Wrote 8 passes, 000009 to 000016, good until 01/31/2028, to passes.pdf"
-    )
+        print_passes(tmp_path / name, tmp_path / "out.pdf", order(1), MemoryCounter(1), NOW)

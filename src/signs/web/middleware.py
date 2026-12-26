@@ -11,7 +11,7 @@ from django.http import HttpRequest, JsonResponse
 from django.http.response import HttpResponseBase
 from django.shortcuts import render
 
-from signs.web.accounts.session import capabilities_of
+from signs.web.accounts.session import capabilities_of, signed_in_within
 from signs.web.routing import (
     AlwaysPublic,
     Authenticated,
@@ -49,8 +49,11 @@ class AccessMiddleware:
                 return None if has_service_token(request) else unauthorized()
             case Authenticated():
                 return None if request.user.is_authenticated else sign_in_first(request)
-            case RequiresCapability(capability):
+            case RequiresCapability(capability, fresh_within):
                 if not request.user.is_authenticated:
+                    return sign_in_first(request)
+                if fresh_within and not signed_in_within(request, fresh_within):
+                    # FlipFix usually remembers the person, so this is a redirect or two.
                     return sign_in_first(request)
                 if capability in capabilities_of(request):
                     return None

@@ -185,7 +185,7 @@ This project is in this GitHub repo: <https://github.com/The-Flip/signs>
 ```text
 signs/
 ├── .railway/     # The Railway project, as Infrastructure as Code
-├── data/          # Form data; locally, also the pass counter and the dev database
+├── data/          # Form data; locally, also the dev database
 ├── docs/          # Project docs, including the source for CLAUDE.md and AGENTS.md
 ├── scripts/       # Development scripts
 ├── src/signs/     # Application package
@@ -206,7 +206,7 @@ signs/
 │   ├── helvetica.py  # Helvetica widths, for checking text fits a form field
 │   ├── crt61.py   # Illinois CRT-61 resale certificate
 │   ├── passes.py  # Lays out and prints sheets of passes with serials
-│   ├── serials.py  # The pass serial counter and run log
+│   ├── serials.py  # What a pass serial counter must do, and the run log
 │   ├── problems.py  # Shared errors and check results
 │   ├── tools.py   # The only place that runs external programs
 │   ├── fonts/     # Bundled fonts
@@ -218,7 +218,8 @@ signs/
 │       ├── middleware.py  # Enforces each route's access
 │       ├── accounts/    # Signing in through FlipFix, and the User model
 │       ├── machines/    # Machine sign content, its revisions, and the editing pages
-│       └── assets/      # Uploaded files, such as templates, and the Files page
+│       ├── assets/      # Uploaded files, such as templates, and the Files page
+│       └── passes/      # The serial counter and run log, and the Passes page
 ├── manage.py      # Django's management commands for the web app
 └── tests/
     └── web/       # Web app tests, with pytest-django

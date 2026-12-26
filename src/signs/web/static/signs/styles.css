@@ -326,7 +326,8 @@ code {
 }
 
 /* ---- Files ---- */
-.upload-form {
+.upload-form,
+.pass-form {
   margin-bottom: var(--space-4);
 }
 

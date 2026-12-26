@@ -52,8 +52,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The Dockerfile's packages, plus Inkscape for passes and poppler-utils, whose
-      # pdffonts the tests use to prove a PDF has the right fonts.
+      # The Dockerfile's packages, plus poppler-utils, whose pdffonts the tests use
+      # to prove a PDF has the right fonts.
       - name: Install Inkscape, Scribus and fonts
         run: |
           apt-get update

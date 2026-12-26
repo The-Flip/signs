@@ -27,14 +27,7 @@ from signs.problems import (
     TemplateCheckError,
 )
 from signs.render import render
-from signs.serials import (
-    Ledger,
-    PassRun,
-    allocate_serials,
-    format_serial,
-    read_ledger,
-    reserve_serials,
-)
+from signs.serials import Ledger, PassRun, SerialCounter, allocate_serials, format_serial
 from signs.svg import (
     INKSCAPE_LABEL,
     PX_PER_INCH,
@@ -464,7 +457,7 @@ def choose_expiry(order: PassOrder, ledger: Ledger, serials: range, today: date)
         if logged is None:
             raise PassDataError(
                 f"Serials {format_serial(serials[0])} to {format_serial(serials[-1])} aren't "
-                "all logged with one expiry date. Give it with --expires YYYY-MM-DD"
+                "all logged with one expiry date, so give the date they expire"
             )
         expires = logged
     if expires < today:
@@ -476,7 +469,7 @@ def print_passes(
     template: Path,
     dest: Path,
     order: PassOrder,
-    counter: Path,
+    counter: SerialCounter,
     now: datetime,
     layout: SheetLayout = AVERY_16431,
 ) -> PassRun:
@@ -487,7 +480,7 @@ def print_passes(
     leave a gap in them, but never a duplicate.
     """
     check_output(template, dest)
-    ledger_at_start = read_ledger(counter)
+    ledger_at_start = counter.read()
     start = ledger_at_start.next_serial if order.first is None else order.first
     serials = allocate_serials(start, order.sheets * layout.per_sheet)
     if order.first is not None and serials.stop > ledger_at_start.next_serial:
@@ -504,22 +497,12 @@ def print_passes(
     )
     with TemporaryDirectory(prefix="signs-passes-") as work:
         joined = render_sheets(root, layout, serials, format_expiry(expires), Path(work))
-        reserve_serials(counter, run, ledger_at_start)
+        counter.reserve(run, ledger_at_start)
         try:
             publish(joined, dest)
         except RenderError as error:
             used = f"{format_serial(serials[0])} to {format_serial(serials[-1])}"
             raise RenderError(
-                f"{error}\nSerials {used} were used but not written. "
-                f"Print them with --first {serials[0]}"
+                f"{error}\nSerials {used} were used but not written, so reprint them"
             ) from error
     return run
-
-
-def describe_passes(run: PassRun, dest: Path) -> str:
-    """Return what to tell a person about a run."""
-    first, last = format_serial(run.serials[0]), format_serial(run.serials[-1])
-    return (
-        f"Wrote {len(run.serials)} passes, {first} to {last}, good until "
-        f"{format_expiry(run.expires)}, to {dest}"
-    )

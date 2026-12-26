@@ -8,6 +8,7 @@ open by forgetting a check.
 import functools
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from datetime import timedelta
 from enum import StrEnum
 from typing import Any
 
@@ -47,9 +48,14 @@ class Authenticated:
 
 @dataclass(frozen=True)
 class RequiresCapability:
-    """Someone signed in whom FlipFix grants this capability."""
+    """Someone signed in whom FlipFix grants this capability.
+
+    Capabilities are read at sign-in, so one revoked in FlipFix lasts until the session
+    ends. With `fresh_within`, a sign-in older than that goes through FlipFix again.
+    """
 
     capability: Capability
+    fresh_within: timedelta | None = None
 
 
 @dataclass(frozen=True)
@@ -64,8 +70,10 @@ AUTHENTICATED = Authenticated()
 SERVICE = Service()
 
 
-def capability(required: Capability) -> RequiresCapability:
-    return RequiresCapability(required)
+def capability(
+    required: Capability, *, fresh_within: timedelta | None = None
+) -> RequiresCapability:
+    return RequiresCapability(required, fresh_within)
 
 
 class GuardedView:
