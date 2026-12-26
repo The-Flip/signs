@@ -1,5 +1,4 @@
 import secrets
-from pathlib import Path
 
 import httpx
 import pytest
@@ -9,7 +8,6 @@ from signs.content_api import (
     KEY_VARIABLE,
     URL_VARIABLE,
     fetch_sign_content,
-    read_sign_content,
 )
 from signs.problems import MachineDataError
 
@@ -66,13 +64,6 @@ def test_a_refused_key_gives_a_clear_error() -> None:
 def test_content_the_cli_cannot_use_is_refused(body: object, message: str) -> None:
     with pytest.raises(MachineDataError, match=message):
         fetch_sign_content(answering(body))
-
-
-def test_a_csv_can_still_be_read_instead(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv(URL_VARIABLE, raising=False)
-    path = tmp_path / "machines.csv"
-    path.write_text("asset_id,MainText\nM0001,One\n")
-    assert read_sign_content(path) == {"M0001": {"asset_id": "M0001", "MainText": "One"}}
 
 
 @pytest.mark.parametrize("url", ["http://signs.example", "ftp://signs.example", "signs.example"])

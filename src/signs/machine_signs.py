@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from signs.content_api import read_sign_content
+from signs.content_api import fetch_sign_content
 from signs.flipfix import Machine, fetch_machines
 from signs.machines import (
     IncompleteMachine,
@@ -90,16 +90,14 @@ def render_signs(plan: SignPlan, template: Path, dest: Path) -> SignRun:
     return SignRun(list(pdfs), failed, plan.incomplete)
 
 
-def print_machine_signs(
-    template: Path, dest: Path, data: Path | None = None, asset_ids: Iterable[str] = ()
-) -> SignRun:
+def print_machine_signs(template: Path, dest: Path, asset_ids: Iterable[str] = ()) -> SignRun:
     """Print the named machines' signs, or everything ready on the floor, into one PDF.
 
-    Content comes from the web app, or from the CSV at `data` if given.
+    Content comes from the web app.
     """
     require_machine_template(template)
     check_output(template, dest)
-    content = read_sign_content(data)
+    content = fetch_sign_content()
     return render_signs(plan_signs(fetch_machines(), content, asset_ids), template, dest)
 
 

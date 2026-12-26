@@ -35,8 +35,8 @@ If a template has a missing font or image, or cut-off text in a Scribus file, `s
 Sign content lives in the web app, and the CLI reads it from there. Under `[env]` in `mise.local.toml`, which git ignores, set:
 
 - `FLIPFIX_API_KEY` to a [FlipFix API key](https://github.com/The-Flip/flipfix/blob/main/docs/API.md#obtaining-a-key)
-- `SIGNS_URL` to the web app's address
-- `SIGNS_API_TOKEN` to the web app's service token
+- `SIGNS_URL` to the web app's address, `https://signs.theflip.museum`
+- `SIGNS_API_TOKEN` to the web app's service token, from the `web` service's variables on Railway
 
 Then, from the repo root, list the floor machines that aren't ready for a sign:
 
@@ -44,7 +44,7 @@ Then, from the repo root, list the floor machines that aren't ready for a sign:
 uv run signs check-machines
 ```
 
-It exits 1 if it finds any. `--data data/machines.csv` reads the old CSV instead, until it's retired.
+It exits 1 if it finds any.
 
 ## Printing machine signs
 
@@ -56,7 +56,7 @@ uv run signs render-machines M0017          # One changed sign
 uv run signs render-machines --template portrait.sla M0012 M0014 -o portrait.pdf
 ```
 
-It reads sign content from the web app, as `check-machines` does, so it needs the same settings; `--data data/machines.csv` reads the old CSV instead.
+It reads sign content from the web app, as `check-machines` does, so it needs the same settings.
 
 Signs go into one PDF, `machine-signs.pdf` by default. Any sign that can't be printed is listed and left out, and the command exits 1, though the PDF of the rest is still written.
 

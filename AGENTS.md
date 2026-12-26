@@ -152,7 +152,7 @@ This project is in this GitHub repo: <https://github.com/The-Flip/signs>
 ```text
 signs/
 ├── .railway/     # The Railway project, as Infrastructure as Code
-├── data/          # Form data, and the machine CSV until it's retired
+├── data/          # Form data; locally, also the pass counter and the dev database
 ├── docs/          # Project docs, including the source for CLAUDE.md and AGENTS.md
 ├── scripts/       # Development scripts
 ├── src/signs/     # Application package

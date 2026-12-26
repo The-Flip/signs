@@ -112,10 +112,10 @@ def test_image_link_still_works_from_another_directory(tmp_path: Path) -> None:
     assert links == [str(TEMPLATE.parent / "TheFlip_logo_large_turquoise.png")]
 
 
-def test_placeholder_missing_from_the_data_is_refused(tmp_path: Path) -> None:
+def test_placeholder_missing_from_the_sign_content_is_refused(tmp_path: Path) -> None:
     template = edited_template(tmp_path, "%Ownership%", "%Owner%")
 
-    with pytest.raises(RenderError, match=r"%Owner%, which isn't in the machine data"):
+    with pytest.raises(RenderError, match=r"%Owner%, which isn't in the sign content"):
         fill_template(template, CONTENT, tmp_path / "filled.sla")
 
 

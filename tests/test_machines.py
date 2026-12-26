@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import pytest
 
 from signs.flipfix import Machine
@@ -8,79 +6,13 @@ from signs.machines import (
     IncompleteMachine,
     check_floor,
     describe_floor,
-    load_sign_content,
     plan_signs,
 )
 from signs.problems import MachineDataError
 
-MACHINE_DATA = Path(__file__).parents[1] / "data" / "machines.csv"
 ON_FLOOR = Machine("M0001", "Ballyhoo", "Museum")
 IN_STORAGE = Machine("M0031", "The Addams Family (Museum)", "Storage")
 WRITTEN = {"MainText": "A *bagatelle* for the Depression."}
-
-
-def write_csv(tmp_path: Path, text: str) -> Path:
-    path = tmp_path / "machines.csv"
-    path.write_text(text)
-    return path
-
-
-def test_loads_rows_by_asset_id(tmp_path: Path) -> None:
-    path = write_csv(tmp_path, 'asset_id,MainText\nM0001,"One\n\nTwo"\n')
-
-    assert load_sign_content(path) == {"M0001": {"asset_id": "M0001", "MainText": "One\n\nTwo"}}
-
-
-def test_checked_in_machine_data_loads() -> None:
-    assert load_sign_content(MACHINE_DATA)
-
-
-def test_duplicate_asset_id_is_refused(tmp_path: Path) -> None:
-    path = write_csv(tmp_path, "asset_id,MainText\nM0001,One\nM0001,Two\n")
-
-    with pytest.raises(MachineDataError, match="two rows for M0001"):
-        load_sign_content(path)
-
-
-def test_missing_asset_id_column_is_refused(tmp_path: Path) -> None:
-    path = write_csv(tmp_path, "Title,MainText\nBallyhoo,One\n")
-
-    with pytest.raises(MachineDataError, match="no asset_id column"):
-        load_sign_content(path)
-
-
-def test_missing_main_text_column_is_refused(tmp_path: Path) -> None:
-    path = write_csv(tmp_path, "asset_id,Title\nM0001,Ballyhoo\n")
-
-    with pytest.raises(MachineDataError, match="no MainText column"):
-        load_sign_content(path)
-
-
-def test_short_row_counts_as_blank_cells(tmp_path: Path) -> None:
-    path = write_csv(tmp_path, "asset_id,MainText\nM0001\n")
-
-    report = check_floor([ON_FLOOR], load_sign_content(path))
-
-    assert report.incomplete == [IncompleteMachine(ON_FLOOR, "no main text")]
-
-
-def test_row_with_extra_cells_is_refused(tmp_path: Path) -> None:
-    path = write_csv(tmp_path, "asset_id,MainText\nM0001,One,Two\n")
-
-    with pytest.raises(MachineDataError, match="line 2 has too many cells"):
-        load_sign_content(path)
-
-
-def test_row_without_an_asset_id_is_refused(tmp_path: Path) -> None:
-    path = write_csv(tmp_path, "asset_id,MainText\n,One\n")
-
-    with pytest.raises(MachineDataError, match="line 2 has no asset_id"):
-        load_sign_content(path)
-
-
-def test_missing_file_gives_a_clear_error(tmp_path: Path) -> None:
-    with pytest.raises(MachineDataError, match="Could not read"):
-        load_sign_content(tmp_path / "absent.csv")
 
 
 def test_two_machines_of_one_model_are_checked_separately() -> None:
@@ -90,7 +22,7 @@ def test_two_machines_of_one_model_are_checked_separately() -> None:
     report = check_floor([coin_op, museum], {"M0017": WRITTEN})
 
     assert report.ready == [coin_op]
-    assert report.incomplete == [IncompleteMachine(museum, "no row in the machine data")]
+    assert report.incomplete == [IncompleteMachine(museum, "no sign content")]
 
 
 @pytest.mark.parametrize(
@@ -159,8 +91,8 @@ def test_describes_every_problem_and_the_total() -> None:
     report = check_floor([other, ON_FLOOR], {"M0001": WRITTEN, "M9999": WRITTEN})
 
     assert describe_floor(report) == [
-        "M0002 Carom: no row in the machine data",
-        "M9999: in the machine data, but not in FlipFix",
+        "M0002 Carom: no sign content",
+        "M9999: has sign content, but isn't in FlipFix",
         "1 of 2 floor machines are ready for a sign",
     ]
 
@@ -176,7 +108,7 @@ def test_plan_lists_incomplete_floor_machines() -> None:
 
     plan = plan_signs([ON_FLOOR, other], {"M0001": WRITTEN})
 
-    assert plan.incomplete == [IncompleteMachine(other, "no row in the machine data")]
+    assert plan.incomplete == [IncompleteMachine(other, "no sign content")]
 
 
 def test_named_machine_prints_even_off_the_floor() -> None:
