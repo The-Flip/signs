@@ -24,6 +24,7 @@
     <fieldset>
       <legend>{% if reprinting %}Reprint{% else %}Print{% endif %}</legend>
       {% if reprinting %}
+        {{ form.reprint }}
         <p class="muted">Reprints serials already printed, such as a sheet that jammed, with the date they were printed with. Set the first serial and sheets to just the ones to replace.</p>
         {% include "_field.html" with field=form.first %}
       {% endif %}

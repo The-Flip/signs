@@ -36,7 +36,8 @@ class LoggedRun(models.Model):
     first = models.PositiveIntegerField()
     last = models.PositiveIntegerField()
     expires = models.DateField()
-    recipient = models.CharField("for", max_length=200)
+    # Unbounded, as the CLI's counter was; the form limits new entries.
+    recipient = models.TextField("for")
     message = models.TextField(blank=True)
     reprint = models.BooleanField(default=False)
     printed_at = models.DateTimeField()
@@ -51,8 +52,9 @@ class LoggedRun(models.Model):
     pdf = models.FileField(max_length=100, blank=True)
 
     class Meta:
-        # The order they were printed in, which reprints' expiry dates depend on.
-        ordering: ClassVar = ["printed_at", "id"]
+        # The order they were logged in, which reprints' expiry dates depend on. That's
+        # not printed_at's order: a run's time is taken before it waits for the lock.
+        ordering: ClassVar = ["id"]
         constraints: ClassVar = [
             models.CheckConstraint(
                 condition=models.Q(first__lte=models.F("last"), last__lte=LAST_SERIAL),

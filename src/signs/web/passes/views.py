@@ -38,7 +38,7 @@ def passes(request: HttpRequest) -> HttpResponse:
         if not (reprinting.isascii() and reprinting.isdigit()):
             raise Http404("No such run")
         run = get_object_or_404(LoggedRun, pk=reprinting)
-        form = PassForm(initial=reprint_of(run))
+        form = PassForm(initial={**reprint_of(run), "reprint": True})
     else:
         form = PassForm(initial={"recipient": signed_in_user(request).display_name})
     return passes_page(request, form, reprinting=bool(reprinting))
@@ -69,7 +69,7 @@ def passes_page(
         "problems": problems or [],
         "next_serial": format_serial(counter.next_serial) if counter else None,
         "has_template": pass_template_asset() is not None,
-        "runs": LoggedRun.objects.select_related("printed_by").order_by("-printed_at", "-id"),
+        "runs": LoggedRun.objects.select_related("printed_by").order_by("-id"),
     }
     return render(request, "passes/list.html", context, status=status)
 
@@ -90,7 +90,7 @@ def print_run(request: HttpRequest) -> HttpResponseBase:
     if request.method == "GET":
         return redirect("passes")
     form = PassForm(request.POST)
-    reprinting = bool(request.POST.get("first"))
+    reprinting = request.POST.get("reprint") == "on"
     if not form.is_valid():
         return passes_page(request, form, reprinting=reprinting, status=400)
     template_asset = pass_template_asset()

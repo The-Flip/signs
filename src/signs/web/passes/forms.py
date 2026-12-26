@@ -1,4 +1,5 @@
 from datetime import date
+from typing import Any
 
 from django import forms
 
@@ -36,6 +37,17 @@ class PassForm(forms.Form):
     first = forms.IntegerField(
         label="First serial", required=False, min_value=0, max_value=LAST_SERIAL
     )
+    # Kept apart from `first`, so a reprint with it cleared can't become a new run.
+    reprint = forms.BooleanField(required=False, widget=forms.HiddenInput)
+
+    def clean(self) -> dict[str, Any]:
+        cleaned = super().clean() or {}
+        if cleaned.get("reprint") and cleaned.get("first") is None and "first" not in self.errors:
+            self.add_error("first", "Say which serial the reprint starts from.")
+        if not cleaned.get("reprint"):
+            # Only a reprint names its serials; a new run takes the next.
+            cleaned["first"] = None
+        return cleaned
 
     def order(self) -> PassOrder:
         """What to print, once the form is valid."""

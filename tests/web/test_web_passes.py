@@ -91,12 +91,10 @@ def order(**changes: object) -> dict[str, object]:
 # ---- The counter ----
 
 
-def test_the_counter_reads_back_its_runs_in_the_order_printed() -> None:
+def test_the_counter_reads_back_its_next_serial_and_runs() -> None:
     counter_at(57)
-    second = logged(41, 48)
-    first = logged(33, 40)
-    first.printed_at = second.printed_at - timedelta(days=1)
-    first.save()
+    logged(33, 40)
+    logged(41, 48)
     ledger = read_ledger()
     assert ledger.next_serial == 57
     assert [run.serials for run in ledger.runs] == [range(33, 41), range(41, 49)]
@@ -148,6 +146,13 @@ def write_counter_file(tmp_path: Path) -> Path:
         'for = "william"\nprinted_at = 2026-12-07T21:17:32-06:00\nmessage = "First run"\n'
     )
     return path
+
+
+def test_importing_keeps_a_recipient_of_any_length(tmp_path: Path) -> None:
+    long = "Sponsor " * 40
+    ledger = Ledger(9, (PassRun(range(1, 9), date(2027, 12, 31), long, timezone.now()),))
+    import_ledger(ledger)
+    assert LoggedRun.objects.get().recipient == long
 
 
 def test_importing_keeps_the_next_serial_and_every_run(tmp_path: Path) -> None:
@@ -223,6 +228,7 @@ def test_a_reprint_starts_from_the_run_it_replaces(client: Client, printer: User
         "sheets": 3,
         "recipient": "Front desk",
         "message": "Reprint of 000033 to 000056",
+        "reprint": True,
     }
 
 
@@ -258,18 +264,50 @@ def test_a_reprint_keeps_the_counter_and_its_passes_date(
 ) -> None:
     counter_at(57)
     logged(33, 56, expires=date(2027, 12, 31))
-    response = client.post("/passes/print/", order(first=41))
+    response = client.post("/passes/print/", order(first=41, reprint="on"))
     assert response.status_code == 302
     reprint = LoggedRun.objects.get(reprint=True)
     assert (reprint.first, reprint.last, reprint.expires) == (41, 48, date(2027, 12, 31))
     assert PassCounter.objects.get().next_serial == 57
 
 
+def test_a_reprint_without_its_first_serial_is_refused_not_printed_anew(
+    client: Client, printer: User, rendered: list[str]
+) -> None:
+    counter_at(57)
+    logged(33, 56)
+    response = client.post("/passes/print/", order(reprint="on"))
+    assert response.status_code == 400
+    assert response.context["reprinting"]
+    assert "Say which serial the reprint starts from" in text_of(response)
+    assert rendered == []
+    assert LoggedRun.objects.count() == 1
+
+
+def test_a_new_run_ignores_a_first_serial(
+    client: Client, printer: User, rendered: list[str]
+) -> None:
+    counter_at(57)
+    logged(33, 56)
+    client.post("/passes/print/", order(first=33))
+    new = LoggedRun.objects.get(first=57)
+    assert not new.reprint
+
+
+def test_runs_are_read_in_the_order_they_were_logged() -> None:
+    counter_at(73)
+    later_request = logged(57, 64)
+    earlier_request = logged(65, 72)
+    earlier_request.printed_at = later_request.printed_at - timedelta(minutes=1)
+    earlier_request.save()
+    assert [run.serials[0] for run in read_ledger().runs] == [57, 65]
+
+
 def test_a_reprint_of_serials_not_yet_printed_is_refused(
     client: Client, printer: User, rendered: list[str]
 ) -> None:
     counter_at(57)
-    response = client.post("/passes/print/", order(first=57, expires="2027-12-31"))
+    response = client.post("/passes/print/", order(first=57, reprint="on", expires="2027-12-31"))
     assert response.status_code == 400
     assert "haven't been printed yet" in text_of(response)
     assert rendered == []
