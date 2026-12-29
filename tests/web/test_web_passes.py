@@ -10,7 +10,6 @@ from botocore.exceptions import EndpointConnectionError
 from django.core.files import File
 from django.core.files.base import ContentFile
 from django.core.files.storage import InMemoryStorage
-from django.core.management import CommandError, call_command
 from django.http.response import HttpResponseBase
 from django.test import Client
 from django.utils import timezone
@@ -20,12 +19,12 @@ from pytest_django.fixtures import Settings
 from signs import passes
 from signs.passes import AVERY_16431, Bounds, expiry_for, slot_id
 from signs.problems import PassDataError, RenderError
-from signs.serials import Ledger, PassRun
+from signs.serials import PassRun
 from signs.tools import run_tool
 from signs.web.accounts.models import User
 from signs.web.accounts.session import SIGNED_IN_AT_KEY
 from signs.web.assets.storing import save_asset
-from signs.web.passes.counting import DatabaseCounter, import_ledger, read_ledger
+from signs.web.passes.counting import DatabaseCounter, read_ledger
 from signs.web.passes.forms import MAX_SHEETS
 from signs.web.passes.models import LoggedRun, PassCounter
 from signs.web.routing import Capability
@@ -101,7 +100,7 @@ def test_the_counter_reads_back_its_next_serial_and_runs() -> None:
 
 
 def test_without_a_counter_nothing_starts_again_from_one() -> None:
-    with pytest.raises(PassDataError, match="starting again would reissue their serials"):
+    with pytest.raises(PassDataError, match="starting lower would reissue serials"):
         read_ledger()
 
 
@@ -134,60 +133,6 @@ def test_reserving_after_another_run_is_refused(printer: User) -> None:
     assert counter.logged_run is None
     assert PassCounter.objects.get().next_serial == 109
     assert LoggedRun.objects.count() == 1
-
-
-# ---- Importing the CLI's counter ----
-
-
-def write_counter_file(tmp_path: Path) -> Path:
-    path = tmp_path / "passes.toml"
-    path.write_text(
-        "next_serial = 57\n\n[[runs]]\nfirst = 33\nlast = 56\nexpires = 2027-12-31\n"
-        'for = "william"\nprinted_at = 2026-12-07T21:17:32-06:00\nmessage = "First run"\n'
-    )
-    return path
-
-
-def test_importing_keeps_a_recipient_of_any_length(tmp_path: Path) -> None:
-    long = "Sponsor " * 40
-    ledger = Ledger(9, (PassRun(range(1, 9), date(2027, 12, 31), long, timezone.now()),))
-    import_ledger(ledger)
-    assert LoggedRun.objects.get().recipient == long
-
-
-def test_importing_keeps_the_next_serial_and_every_run(tmp_path: Path) -> None:
-    call_command("import_pass_counter", str(write_counter_file(tmp_path)))
-    assert PassCounter.objects.get().next_serial == 57
-    run = LoggedRun.objects.get()
-    assert (run.first, run.last, run.recipient, run.message) == (33, 56, "william", "First run")
-    assert run.printed_by is None
-
-
-def test_a_second_import_is_refused_and_changes_nothing(tmp_path: Path) -> None:
-    counter_at(101)
-    with pytest.raises(CommandError, match="already a serial counter"):
-        call_command("import_pass_counter", str(write_counter_file(tmp_path)))
-    assert PassCounter.objects.get().next_serial == 101
-    assert not LoggedRun.objects.exists()
-
-
-def test_an_import_racing_another_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    counter_at(101)
-    # As if the other import committed between this one's check and its insert.
-    monkeypatch.setattr(PassCounter.objects, "exists", lambda: False)
-    with pytest.raises(PassDataError, match="already a serial counter"):
-        import_ledger(Ledger(57))
-    assert PassCounter.objects.get().next_serial == 101
-
-
-def test_an_unreadable_counter_file_is_a_command_error(tmp_path: Path) -> None:
-    with pytest.raises(CommandError, match="Can't read serial counter"):
-        call_command("import_pass_counter", str(tmp_path / "absent.toml"))
-
-
-def test_importing_an_empty_ledger_starts_the_counter() -> None:
-    import_ledger(Ledger(1))
-    assert PassCounter.objects.get().next_serial == 1
 
 
 # ---- The page ----
@@ -319,7 +264,7 @@ def test_without_a_counter_nothing_prints(
 ) -> None:
     response = client.post("/passes/print/", order())
     assert response.status_code == 400
-    assert "import their counter" in response.content.decode()
+    assert "after the last serial ever printed" in response.content.decode()
     assert rendered == []
 
 

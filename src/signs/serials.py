@@ -2,40 +2,17 @@
 
 A counter holds the serial after the last one handed out, which only ever moves
 forward, and a record of each run. The web app keeps it in its database; this module
-says what any counter must do, and reads the file the CLI kept it in, to import it.
+says what any counter must do.
 """
 
-import tomllib
-from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
-from pathlib import Path
-from typing import NamedTuple, Protocol
+from typing import Protocol
 
 from signs.problems import PassDataError
 
 SERIAL_DIGITS = 6
 LAST_SERIAL = 10**SERIAL_DIGITS - 1
-LEDGER_KEYS = {"next_serial", "runs"}
-
-
-class RunKey(NamedTuple):
-    """A key of a logged run: the type its value must have, described for a person."""
-
-    kind: type
-    description: str
-    optional: bool = False
-
-
-RUN_KEYS = {
-    "first": RunKey(int, "a whole number"),
-    "last": RunKey(int, "a whole number"),
-    "expires": RunKey(date, "a date, such as 2028-01-31"),
-    "for": RunKey(str, "text"),
-    "printed_at": RunKey(datetime, "a date and time"),
-    "message": RunKey(str, "text", optional=True),
-    "reprint": RunKey(bool, "true or false", optional=True),
-}
 
 
 @dataclass(frozen=True)
@@ -115,61 +92,3 @@ def allocate_serials(first: int, count: int) -> range:
             f"which run from 0 to {LAST_SERIAL}"
         )
     return serials
-
-
-def refuse_unknown_keys(table: dict[str, object], known: Iterable[str], where: str) -> None:
-    """Refuse keys the program never wrote, which importing would drop."""
-    unknown = sorted(table.keys() - set(known))
-    if unknown:
-        raise PassDataError(f"{where} doesn't know {', '.join(unknown)}")
-
-
-def parse_run(table: object, counter: Path, number: int) -> PassRun:
-    """Read one logged run, refusing one with a key missing or of the wrong type."""
-    if not isinstance(table, dict):
-        raise PassDataError(f"Run {number} in {counter} isn't a table")
-    refuse_unknown_keys(table, RUN_KEYS.keys(), f"Run {number} in {counter}")
-    for key, expected in RUN_KEYS.items():
-        if expected.optional and key not in table:
-            continue
-        # `type is`, since bool is an int and a datetime is a date, but neither will do
-        if type(table.get(key)) is not expected.kind:
-            raise PassDataError(f"Run {number} in {counter} needs {key} as {expected.description}")
-    if table["printed_at"].tzinfo is None:
-        # Without its offset, a time can't be placed among runs printed since
-        raise PassDataError(f"Run {number} in {counter} needs printed_at with its UTC offset")
-    if table["last"] < table["first"]:
-        raise PassDataError(f"Run {number} in {counter} ends before it starts")
-    return PassRun(
-        serials=range(table["first"], table["last"] + 1),
-        expires=table["expires"],
-        recipient=table["for"],
-        printed_at=table["printed_at"],
-        message=table.get("message"),
-        reprint=table.get("reprint", False),
-    )
-
-
-def read_ledger_file(counter: Path) -> Ledger:
-    """Read the counter file the CLI kept, such as data/passes.toml, refusing a bad one."""
-    try:
-        data = tomllib.loads(counter.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
-        raise PassDataError(f"Can't read serial counter {counter}: {error}") from error
-    refuse_unknown_keys(data, LEDGER_KEYS, str(counter))
-    next_serial = data.get("next_serial")
-    # bool is a subclass of int, and `next_serial = true` isn't a serial
-    if type(next_serial) is not int or next_serial < 0:
-        raise PassDataError(f"{counter} needs next_serial set to a whole number, 0 or more")
-    runs = data.get("runs", [])
-    if not isinstance(runs, list):
-        raise PassDataError(f"{counter} needs runs as a list of tables")
-    logged = tuple(parse_run(table, counter, number) for number, table in enumerate(runs, start=1))
-    last_logged = max((run.serials[-1] for run in logged), default=-1)
-    # Behind its log, the counter would hand out logged serials again
-    if next_serial <= last_logged:
-        raise PassDataError(
-            f"In {counter}, next_serial is {next_serial}, but serials up to {last_logged} "
-            "are logged. Set it after the last serial printed"
-        )
-    return Ledger(next_serial, logged)

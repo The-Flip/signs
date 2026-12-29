@@ -1,6 +1,6 @@
 """The serial counter in the database, as the library's `SerialCounter`."""
 
-from django.db import IntegrityError, transaction
+from django.db import transaction
 
 from signs.problems import PassDataError
 from signs.serials import Ledger, PassRun, logged
@@ -8,8 +8,8 @@ from signs.web.accounts.models import User
 from signs.web.passes.models import LoggedRun, PassCounter
 
 NO_COUNTER = (
-    "There's no serial counter yet. If passes have been printed, import their counter, "
-    "since starting again would reissue their serials"
+    "There's no serial counter yet, so nothing was printed. An admin starts one after "
+    "the last serial ever printed, since starting lower would reissue serials"
 )
 
 
@@ -63,17 +63,3 @@ class DatabaseCounter:
             logged_run.save()
         # Only once it's committed, so a failed commit doesn't look like used serials.
         self.logged_run = logged_run
-
-
-def import_ledger(ledger: Ledger) -> None:
-    """Start the counter from the CLI's, keeping its log. Refused once there's a counter."""
-    already = PassDataError("There's already a serial counter, so nothing was imported")
-    try:
-        with transaction.atomic():
-            if PassCounter.objects.exists():
-                raise already
-            PassCounter.objects.create(next_serial=ledger.next_serial)
-            LoggedRun.objects.bulk_create(LoggedRun.of(run, None) for run in ledger.runs)
-    except IntegrityError as error:
-        # The counter's fixed id refuses a second import racing this one.
-        raise already from error

@@ -5,7 +5,7 @@
   {% if next_serial %}
     <p class="muted">The next serial is {{ next_serial }}. Every pass gets its own, on ticket and stub, and no run hands one out twice.</p>
   {% else %}
-    <p class="notice notice--warn">There's no serial counter yet, so nothing can print. If passes have been printed, an admin imports their counter first, since starting again would reissue their serials.</p>
+    <p class="notice notice--warn">There's no serial counter yet, so nothing can print. An admin starts one after the last serial ever printed, since starting lower would reissue serials.</p>
   {% endif %}
   {% if not has_template %}
     <p class="notice notice--warn">There's no pass template yet. Upload the Inkscape template on the Files page, and set <code>SIGNS_PASS_TEMPLATE_ASSET</code> to its path.</p>
