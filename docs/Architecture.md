@@ -113,8 +113,6 @@ A serial counter holds the next serial and a log of each run: its first and last
 3. Log the run and advance the counter in one step, unless the ledger changed since step 1, which means another run may have used the same serials. Other runs are held off from that check until the write. A reprint never moves the counter back.
 4. Write the PDF. A failure or interruption here leaves a harmless gap in the serials, and the failure names the serials to reprint. The output is checked before step 1, so a bad one doesn't get this far.
 
-The CLI kept its counter in `data/passes.toml` until passes moved to the web app. `read_ledger_file()` reads that file once, for `manage.py import_pass_counter`, and refuses keys it doesn't know rather than drop them.
-
 Known limits:
 
 - The checks can't see where the stock perforates, so artwork straddling the tear between ticket and stub needs a visual look.
@@ -240,4 +238,4 @@ To set it up from nothing, as was done in December 2026, an admin:
 3. Sets `ALLOWED_HOSTS` (the domain), `FLIPFIX_OAUTH_CLIENT_ID`, `FLIPFIX_OAUTH_CLIENT_SECRET` and `FLIPFIX_API_KEY` on the service, and `FLIPFIX_URL` only to use another FlipFix. The file leaves these to Railway, so `railway config plan` warns that they match nothing until they're set.
 4. Registers Signs as an application in FlipFix's admin, as FlipFix's `docs/Auth.md` describes, with `https://<domain>/login/callback/` as its redirect URI. Then creates the capabilities above for it and grants them.
 5. Signs in with `manage_assets`, uploads the machine sign template and its images into one folder on the Files page, and sets `SIGNS_MACHINE_TEMPLATE_ASSET` on the service to the template's path there. Likewise uploads the pass template and sets `SIGNS_PASS_TEMPLATE_ASSET`.
-6. Starts the serial counter, once: copies the CLI's `data/passes.toml` into the service, such as by piping it through `railway ssh` into a file, and runs `python manage.py import_pass_counter <that file>` there. For a first counter, it creates a `PassCounter` with `next_serial` 1 instead.
+6. Starts the serial counter, once, with `PassCounter.objects.create(next_serial=1)` in `python manage.py shell` over `railway ssh`. The museum's counter was imported from the CLI's `data/passes.toml` in December 2026, so a rebuilt deployment restores it from a database backup instead; starting it again would reissue serials.

@@ -32,7 +32,8 @@ htmlcov/
 # Rendered signs
 /*.pdf
 
-# The CLI's old pass serial counter, kept locally as a backup once imported
+# The CLI's old pass serial counter, imported into production in December 2026 and
+# kept locally only as a backup
 /data/passes.toml
 
 # Claude Code's local settings
